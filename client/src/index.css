@@ -13,6 +13,18 @@
     @apply font-sans;
     min-height: 100vh;
     font-optical-sizing: auto;
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  input, textarea, select, [contenteditable='true'], .allow-select {
+    -webkit-touch-callout: default;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  img {
+    -webkit-user-drag: none;
+    user-drag: none;
   }
   h1, h2, h3, h4 {
     @apply font-display tracking-tight;
@@ -218,4 +230,11 @@
 }
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@media print {
+  html, body {
+    display: none !important;
+    visibility: hidden !important;
+  }
 }

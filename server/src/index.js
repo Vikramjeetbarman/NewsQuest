@@ -111,8 +111,8 @@ const PRIVACY_HTML = `<!doctype html>
     <p>When online, the app connects to the NewsQuest API server to fetch public news summaries and generated practice questions. No personal account credentials, Vault notes, or quiz answers are uploaded to the server.</p>
     <h2>3. External Links</h2>
     <p>Original news links open in your device's default web browser and are governed by the respective publisher's privacy policy.</p>
-    <h2>4. Third-Party Sharing</h2>
-    <p>NewsQuest does not sell personal data or include third-party advertising trackers.</p>
+    <h2>4. Screen Protection &amp; Third-Party Sharing</h2>
+    <p>The NewsQuest Android app restricts screenshots, screen recording, and screen sharing to protect practice content and study privacy. NewsQuest does not sell personal data or include third-party advertising trackers.</p>
     <h2>5. Contact</h2>
     <p>For support or privacy inquiries, contact: <a href="mailto:zeonvikram@gmail.com">zeonvikram@gmail.com</a></p>
   </div>

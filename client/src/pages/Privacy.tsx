@@ -43,8 +43,10 @@ export function PrivacyPage() {
         </section>
 
         <section className="space-y-1.5">
-          <h2 className="font-display text-lg font-bold text-white">4. No Advertising Trackers</h2>
-          <p>NewsQuest does not sell user data or embed third-party ad tracking SDKs.</p>
+          <h2 className="font-display text-lg font-bold text-white">4. Screen Protection &amp; No Ad Trackers</h2>
+          <p>
+            To protect exam practice content and user privacy, the Android app blocks screenshots, screen recording, and screen sharing at the system window level. NewsQuest does not sell user data or embed third-party ad tracking SDKs.
+          </p>
         </section>
 
         <section className="space-y-1.5">

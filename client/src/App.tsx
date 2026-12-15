@@ -3,6 +3,7 @@ import { Capacitor } from '@capacitor/core';
 import { lazy, useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Layout } from './components/Layout';
+import { ScreenShield } from './components/ScreenShield';
 import { HomePage } from './pages/Home';
 
 const ArenaPage = lazy(() => import('./pages/Arena').then((m) => ({ default: m.ArenaPage })));
@@ -35,22 +36,25 @@ export default function App() {
   }, [nav, pathname]);
 
   return (
-    <Routes>
-      <Route element={<Layout />}>
-        <Route index element={<HomePage />} />
-        <Route path="news" element={<NewsPage />} />
-        <Route path="news/:section" element={<NewsPage />} />
-        <Route path="article/:id" element={<ArticlePage />} />
-        <Route path="arena" element={<ArenaPage />} />
-        <Route path="play/:sid" element={<PlayPage />} />
-        <Route path="vault" element={<VaultPage />} />
-        <Route path="profile" element={<ProfilePage />} />
-        <Route path="sources" element={<SourcesPage />} />
-        <Route path="privacy" element={<PrivacyPage />} />
-        <Route path="login" element={<AuthPage />} />
-        <Route path="register" element={<Navigate to="/login?mode=register" replace />} />
-        <Route path="*" element={<NotFoundPage />} />
-      </Route>
-    </Routes>
+    <>
+      <ScreenShield />
+      <Routes>
+        <Route element={<Layout />}>
+          <Route index element={<HomePage />} />
+          <Route path="news" element={<NewsPage />} />
+          <Route path="news/:section" element={<NewsPage />} />
+          <Route path="article/:id" element={<ArticlePage />} />
+          <Route path="arena" element={<ArenaPage />} />
+          <Route path="play/:sid" element={<PlayPage />} />
+          <Route path="vault" element={<VaultPage />} />
+          <Route path="profile" element={<ProfilePage />} />
+          <Route path="sources" element={<SourcesPage />} />
+          <Route path="privacy" element={<PrivacyPage />} />
+          <Route path="login" element={<AuthPage />} />
+          <Route path="register" element={<Navigate to="/login?mode=register" replace />} />
+          <Route path="*" element={<NotFoundPage />} />
+        </Route>
+      </Routes>
+    </>
   );
 }
