@@ -75,9 +75,7 @@ export function FrontPage({ stories }: { stories: ArticleCard[] | null }) {
 
       <article aria-label="Today's front page" className="relative border-2 border-mauve bg-sage p-4 shadow-hard-lg sm:p-5">
         <div className="dateline flex justify-between gap-2 whitespace-nowrap border-b border-mauve pb-1 !text-[11px] !tracking-wider">
-          <span>
-            Late <span className="hidden sm:inline">city </span>edition
-          </span>
+          <span>Latest editions</span>
           <span className="hidden sm:inline">{date}</span>
           <span>
             <span className="hidden sm:inline">{status?.mode === 'live' ? 'Live wires' : 'Ready'} · </span>

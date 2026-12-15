@@ -93,7 +93,7 @@ export function HomePage() {
 
   return (
     <div className="space-y-12 sm:space-y-16">
-      {/* 1. Late edition section first */}
+      {/* 1. Latest editions section first */}
       <div className="relative mx-auto w-full max-w-[540px] pr-3 pt-4 sm:pt-6">
         <FrontPage stories={latest} />
         <div className="hidden sm:block">
@@ -101,7 +101,7 @@ export function HomePage() {
         </div>
       </div>
 
-      {/* 2. Hot storylines directly after Late edition */}
+      {/* 2. Hot storylines directly after Latest editions */}
       {trending && trending.stories.length > 0 && (
         <section>
           <div className="card p-5 sm:p-6">

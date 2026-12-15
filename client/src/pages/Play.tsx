@@ -59,6 +59,7 @@ function useSaver() {
   const { toast, achievements } = useToast();
   const [saved, setSaved] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
+  const [savingMany, setSavingMany] = useState(false);
   const save = useCallback(
     async (qid: string) => {
       if (!user) {
@@ -80,10 +81,36 @@ function useSaver() {
     },
     [user, saved, toast, achievements],
   );
+  const saveMany = useCallback(
+    async (qids: string[]) => {
+      if (!user) {
+        toast('Sign in or create a free account to save questions to your Vault.', 'info');
+        return;
+      }
+      const pendingIds = [...new Set(qids)].filter((id) => !saved.has(id));
+      if (!pendingIds.length || savingMany) return;
+      setSavingMany(true);
+      let added = 0;
+      try {
+        for (const qid of pendingIds) {
+          const r = await api.save(qid);
+          added += 1;
+          setSaved((s) => new Set(s).add(qid));
+          achievements(r.achievements);
+        }
+        toast(`Saved ${added} ${added === 1 ? 'question' : 'questions'} to your Vault.`, 'success');
+      } catch (e) {
+        toast((e as Error).message, 'error');
+      } finally {
+        setSavingMany(false);
+      }
+    },
+    [user, saved, savingMany, toast, achievements],
+  );
   const markSaved = useCallback((qid: string) => {
     setSaved((s) => (s.has(qid) ? s : new Set(s).add(qid)));
   }, []);
-  return { saved, busy, save, markSaved };
+  return { saved, busy, savingMany, save, saveMany, markSaved };
 }
 
 const safeLink = (u: string | null | undefined) => (u && /^https:\/\//i.test(u) ? u : null);
@@ -124,9 +151,13 @@ function LevelUpModal({ level, onClose }: { level: LevelInfo | null; onClose: ()
 
 function Summary({ s, onAgain }: { s: QuizSummary; onAgain: () => void }) {
   const { user } = useAuth();
-  const { saved, busy, save } = useSaver();
+  const { saved, busy, savingMany, save, saveMany } = useSaver();
   const [open, setOpen] = useState<string | null>(null);
   const { meta } = useLive();
+  const wrongIds = useMemo(
+    () => s.review.filter((r) => !r.correct).map((r) => r.questionId).filter((id) => !saved.has(id)),
+    [s.review, saved],
+  );
   const grade = s.accuracy >= 0.9 ? 'Outstanding!' : s.accuracy >= 0.7 ? 'Great work!' : s.accuracy >= 0.5 ? 'Good effort!' : 'Keep practising!';
   const today = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -278,12 +309,26 @@ function Summary({ s, onAgain }: { s: QuizSummary; onAgain: () => void }) {
 
       {s.review.length > 0 && (
         <div>
-          <h2 className="mb-4 font-display text-xl font-bold text-white">Review & save</h2>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-xl font-bold text-white">Review &amp; save</h2>
+            {wrongIds.length > 0 && (
+              <button
+                type="button"
+                onClick={() => void saveMany(wrongIds)}
+                disabled={savingMany}
+                className="btn-ghost !py-1.5 text-xs"
+              >
+                {savingMany ? <Spinner className="h-3.5 w-3.5" /> : <BookmarkPlus className="h-3.5 w-3.5" />}
+                Save all wrong ({wrongIds.length})
+              </button>
+            )}
+          </div>
           <div className="space-y-3">
             {s.review.map((r, i) => {
               const q = r.question as RevealedQuestion;
               const isOpen = open === r.questionId;
               const link = safeLink(q.source?.link);
+              const isSaved = saved.has(r.questionId);
               return (
                 <motion.div
                   key={r.questionId + i}
@@ -293,19 +338,38 @@ function Summary({ s, onAgain }: { s: QuizSummary; onAgain: () => void }) {
                   transition={{ delay: Math.min(i * 0.03, 0.3) }}
                   className="card overflow-hidden"
                 >
-                  <button onClick={() => setOpen(isOpen ? null : r.questionId)} className="flex w-full items-center gap-3 p-4 text-left">
-                    <span
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setOpen(isOpen ? null : r.questionId)}
+                      className="flex min-w-0 flex-1 items-center gap-3 p-4 text-left"
+                    >
+                      <span
+                        className={cx(
+                          'grid h-8 w-8 shrink-0 place-items-center border-2 border-mauve text-xs font-black',
+                          r.skipped ? 'bg-ink-900 text-slate-300' : r.correct ? 'bg-mauve text-peach' : 'hatch bg-danger text-black',
+                        )}
+                      >
+                        {r.skipped ? <SkipForward className="h-4 w-4" /> : r.correct ? '✓' : <X className="h-4 w-4" />}
+                      </span>
+                      <span className="line-clamp-1 flex-1 text-sm text-slate-200">{q.prompt}</span>
+                      <span className="hidden text-[11px] text-slate-500 sm:block">{meta?.questionTypes[q.type] ?? q.type}</span>
+                      <DifficultyBadge d={q.difficulty} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void save(r.questionId)}
+                      disabled={isSaved || busy === r.questionId || savingMany}
+                      title={isSaved ? 'Saved in Vault' : 'Save to Vault'}
                       className={cx(
-                        'grid h-8 w-8 shrink-0 place-items-center border-2 border-mauve text-xs font-black',
-                        r.skipped ? 'bg-ink-900 text-slate-300' : r.correct ? 'bg-mauve text-peach' : 'hatch bg-danger text-black',
+                        'btn-ghost mr-3 shrink-0 !px-2.5 !py-1.5 text-xs',
+                        isSaved && '!border-lime/40 !text-lime',
                       )}
                     >
-                      {r.skipped ? <SkipForward className="h-4 w-4" /> : r.correct ? '✓' : <X className="h-4 w-4" />}
-                    </span>
-                    <span className="line-clamp-1 flex-1 text-sm text-slate-200">{q.prompt}</span>
-                    <span className="hidden text-[11px] text-slate-500 sm:block">{meta?.questionTypes[q.type] ?? q.type}</span>
-                    <DifficultyBadge d={q.difficulty} />
-                  </button>
+                      {isSaved ? <BookmarkCheck className="h-3.5 w-3.5" /> : <BookmarkPlus className="h-3.5 w-3.5" />}
+                      <span className="hidden sm:inline">{isSaved ? 'Saved' : 'Save'}</span>
+                    </button>
+                  </div>
                   <AnimatePresence initial={false}>
                     {isOpen && (
                       <motion.div initial={{ height: 0 }} animate={{ height: 'auto' }} exit={{ height: 0 }} className="overflow-hidden">
@@ -766,6 +830,21 @@ export function PlayPage() {
                           : `Answer: ${LETTERS[result.answer]}. ${q.options[result.answer]}${result.autoSaved ? ' · Auto-saved to Vault' : ''}`}
                       </div>
                     </div>
+                  </div>
+
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void save(q.id)}
+                      disabled={saved.has(q.id) || saving === q.id}
+                      className={cx(
+                        'btn-ghost !py-1.5 text-xs',
+                        saved.has(q.id) && '!border-lime/40 !text-lime',
+                      )}
+                    >
+                      {saved.has(q.id) ? <BookmarkCheck className="h-3.5 w-3.5" /> : <BookmarkPlus className="h-3.5 w-3.5" />}
+                      {saved.has(q.id) ? 'Saved in Vault' : 'Save to Vault'}
+                    </button>
                   </div>
 
                   <div className="mt-4 flex gap-3 rounded-xl border-2 border-mauve bg-ink-900 p-4 text-sm leading-relaxed text-slate-300">

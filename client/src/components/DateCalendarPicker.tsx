@@ -21,6 +21,13 @@ function fmtHumanDate(day: string) {
   return d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 }
 
+function dayAgeDays(day: string, todayStr: string): number {
+  const targetMs = Date.parse(`${day}T00:00:00Z`);
+  const todayMs = Date.parse(`${todayStr}T00:00:00Z`);
+  if (Number.isNaN(targetMs) || Number.isNaN(todayMs)) return 0;
+  return Math.floor((todayMs - targetMs) / 86_400_000);
+}
+
 function fmtShort(day: string) {
   const d = new Date(`${day}T12:00:00Z`);
   return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -154,6 +161,7 @@ export function DateCalendarPicker({ availableDates, selectedDay, onSelectDay }:
                   if (!cell) return <div key={`empty-${i}`} />;
                   const isSelected = selectedDay === cell.day;
                   const isFuture = cell.day > todayStr;
+                  const isTooOld = dayAgeDays(cell.day, todayStr) > 365;
                   const hasNews = cell.count > 0;
                   return (
                     <button
@@ -168,6 +176,8 @@ export function DateCalendarPicker({ availableDates, selectedDay, onSelectDay }:
                       title={
                         isFuture
                           ? `${cell.day} (upcoming)`
+                          : isTooOld
+                          ? `${cell.day}: coming soon`
                           : hasNews
                           ? `${cell.day}: ${cell.count} stories`
                           : `${cell.day}: tap to fetch news & quiz`
@@ -178,6 +188,8 @@ export function DateCalendarPicker({ availableDates, selectedDay, onSelectDay }:
                           ? 'cursor-not-allowed border-transparent text-slate-700 opacity-50'
                           : isSelected
                           ? 'border-mauve bg-mauve text-peach shadow-hard-sm'
+                          : isTooOld
+                          ? 'border-transparent text-slate-500/80 hover:border-mauve/25 hover:text-slate-300'
                           : hasNews
                           ? 'border-mauve/50 bg-bronze/35 text-white hover:border-mauve hover:bg-bronze'
                           : 'border-transparent text-slate-400 hover:border-mauve/35 hover:text-white',
@@ -198,7 +210,7 @@ export function DateCalendarPicker({ availableDates, selectedDay, onSelectDay }:
               </div>
 
               <div className="mt-3 flex items-center justify-between border-t border-mauve/20 pt-2 text-[11px] text-slate-400">
-                <span>Tap any past date to fetch news · Dot = ready</span>
+                <span>Last 12 months ready · Older dates coming soon</span>
                 {selectedDay && (
                   <span className="font-mono font-bold text-white">{selectedDay}</span>
                 )}

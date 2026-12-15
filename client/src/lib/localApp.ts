@@ -1867,6 +1867,49 @@ export async function saveToVault(questionId: string, note = ''): Promise<{ ok: 
   return { ok: true, achievements: await evaluateAchievements(u.id) };
 }
 
+export async function saveArticleQuestionsToVault(articleId: string): Promise<{ ok: true; added: number; achievements: Achievement[] }> {
+  await initLocalApp();
+  const u = await getActiveAccount();
+  if (!u) throw new Error('Sign in or create a local profile to save questions');
+
+  const artQsMap = new Map<string, EngineQuestion>();
+  for (const q of liveQuestions) {
+    if (q.articleId === articleId) artQsMap.set(q.id, q);
+  }
+  const hist = findDateArchiveForArticle(articleId);
+  if (hist) {
+    for (const q of hist.bundle.questions) {
+      if (q.articleId === articleId) artQsMap.set(q.id, q);
+    }
+  }
+  const qs = [...artQsMap.values()].slice(0, 15);
+  if (!qs.length) throw new Error('No quiz questions available for this story yet');
+
+  const existing = new Set((await getVaultRows(u.id)).map((r) => r.questionId));
+  const now = Date.now();
+  let added = 0;
+  for (const q of qs) {
+    if (existing.has(q.id)) continue;
+    await upsertVaultRow({
+      userId: u.id,
+      questionId: q.id,
+      snapshot: JSON.stringify(revealQ(q)),
+      section: q.section,
+      difficulty: q.difficulty,
+      type: q.type,
+      note: '',
+      mastered: 0,
+      attempts: 0,
+      correct: 0,
+      savedAt: now,
+      nextReviewAt: now,
+    });
+    added++;
+  }
+  const achievements = added > 0 ? await evaluateAchievements(u.id) : [];
+  return { ok: true, added, achievements };
+}
+
 export async function updateVault(qid: string, patch: { note?: string; mastered?: boolean }): Promise<{ ok: true; achievements: Achievement[] }> {
   const u = await getActiveAccount();
   if (!u) throw new Error('Sign in required');

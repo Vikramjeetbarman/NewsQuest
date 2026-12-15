@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   BookText,
+  Clock,
   Download,
   FileBarChart,
   Hash,
@@ -33,6 +34,23 @@ import type { ArticleCard as Card, Digest, SectionKey } from '../lib/types';
 import { useStartQuiz } from '../lib/useStartQuiz';
 
 const RATES = [1, 1.25, 1.5] as const;
+
+function istTodayStr(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(Date.now());
+}
+
+function isOlderThanOneYear(day: string | null): boolean {
+  if (!day) return false;
+  const targetMs = Date.parse(`${day}T00:00:00Z`);
+  const todayMs = Date.parse(`${istTodayStr()}T00:00:00Z`);
+  if (Number.isNaN(targetMs) || Number.isNaN(todayMs)) return false;
+  return Math.floor((todayMs - targetMs) / 86_400_000) > 365;
+}
 
 function BriefSection({
   digest,
@@ -307,12 +325,15 @@ export function NewsPage() {
     const load = async () => {
       try {
         if (selectedDay) {
-          const today = new Intl.DateTimeFormat('en-CA', {
-            timeZone: 'Asia/Kolkata',
-            year: 'numeric',
-            month: '2-digit',
-            day: '2-digit',
-          }).format(Date.now());
+          if (isOlderThanOneYear(selectedDay)) {
+            if (!cancelled && !ac.signal.aborted) {
+              setItems([]);
+              setTotal(0);
+              setDigest(null);
+            }
+            return;
+          }
+          const today = istTodayStr();
           if (!api.hasFetchedDate(selectedDay)) {
             const probe = await api.news({ day: selectedDay, limit: 35 }, { signal: ac.signal });
             if (cancelled || ac.signal.aborted) return;
@@ -521,8 +542,26 @@ export function NewsPage() {
         ) : items.length ? (
           <SwipeStoryDeck items={items} hasMore={items.length < total} onReachEnd={loadMore} />
         ) : (
-          <EmptyState icon={<Search className="h-6 w-6" />} title={selectedDay ? `No stories found for ${selectedDay}` : 'Nothing found'}>
-            {selectedDay ? (
+          <EmptyState
+            icon={isOlderThanOneYear(selectedDay) ? <Clock className="h-6 w-6 text-peach" /> : <Search className="h-6 w-6" />}
+            title={
+              isOlderThanOneYear(selectedDay)
+                ? `Archives for ${selectedDay} · Coming soon!`
+                : selectedDay
+                ? `No stories found for ${selectedDay}`
+                : 'Nothing found'
+            }
+          >
+            {isOlderThanOneYear(selectedDay) ? (
+              <div className="space-y-3">
+                <p>Archives older than 1 year are coming soon. Currently you can pick any date from the last 12 months.</p>
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  <button type="button" onClick={() => selectDay(null)} className="btn-subtle !px-4 !py-2 !text-xs text-peach">
+                    Back to recent dates
+                  </button>
+                </div>
+              </div>
+            ) : selectedDay ? (
               <div className="space-y-2">
                 <p>
                   {dateMessage === 'offline'

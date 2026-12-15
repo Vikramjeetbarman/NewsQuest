@@ -2,6 +2,7 @@ import { motion, useMotionValue, useSpring, useTransform } from 'framer-motion';
 import { BrainCircuit, Clock, Sparkles } from 'lucide-react';
 import { useState, type PointerEvent } from 'react';
 import { Link } from 'react-router-dom';
+import { SaveStoryButton } from './SaveStoryButton';
 import { SECTION_STYLE } from '../lib/sections';
 import { cx, timeAgo } from '../lib/format';
 import type { ArticleCard as Card } from '../lib/types';
@@ -94,9 +95,12 @@ export function ArticleCard({ a, index = 0, featured = false }: { a: Card; index
                 #{k}
               </span>
             ))}
-            <span className="ml-auto flex items-center gap-1 bg-mauve px-2 py-0.5 font-condensed text-[11px] font-semibold uppercase tracking-wider text-peach">
-              <BrainCircuit className="h-3 w-3" /> {a.questionCount} Qs
-            </span>
+            <div className="ml-auto flex items-center gap-1.5">
+              {a.questionCount > 0 && <SaveStoryButton articleId={a.id} variant="card" />}
+              <span className="flex items-center gap-1 bg-mauve px-2 py-0.5 font-condensed text-[11px] font-semibold uppercase tracking-wider text-peach">
+                <BrainCircuit className="h-3 w-3" /> {a.questionCount} Qs
+              </span>
+            </div>
           </div>
         </div>
       </Link>

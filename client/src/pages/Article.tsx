@@ -19,6 +19,7 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArticleCard } from '../components/ArticleCard';
+import { SaveStoryButton } from '../components/SaveStoryButton';
 import { StoryArt } from '../components/StoryArt';
 import { DifficultyBadge, EmptyState, SectionBadge, Skeleton, SourceBadge, Spinner, sourceCredit } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
@@ -56,10 +57,12 @@ export function ArticlePage() {
   const [data, setData] = useState<ArticleResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<'deep' | 'ai' | 'pdf' | null>(null);
+  const [savedToVault, setSavedToVault] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [imgBroken, setImgBroken] = useState(false);
 
   useEffect(() => {
+    setSavedToVault(false);
     return () => {
       void stopSpeaking();
     };
@@ -324,6 +327,15 @@ export function ArticlePage() {
             >
               {busy === 'pdf' ? <Spinner className="h-4 w-4" /> : <Download className="h-4 w-4" />} Save PDF
             </button>
+            {data.questions.total > 0 && (
+              <SaveStoryButton
+                articleId={a.id}
+                variant="ghost"
+                saved={savedToVault}
+                onSaved={() => setSavedToVault(true)}
+                disabled={busy !== null}
+              />
+            )}
 
             {data.canDeepRead && (
               <button onClick={doDeep} disabled={busy !== null} className="btn-ghost" title="Fetch the full article text to improve the summary and questions">
@@ -396,6 +408,15 @@ export function ArticlePage() {
               {starting ? <Spinner className="h-5 w-5" /> : <Swords className="h-5 w-5" />} Quiz me on this story
               <ArrowRight className="cta-arrow h-5 w-5" />
             </button>
+            {data.questions.total > 0 && (
+              <SaveStoryButton
+                articleId={a.id}
+                variant="sidebar"
+                saved={savedToVault}
+                onSaved={() => setSavedToVault(true)}
+                className="mt-2.5"
+              />
+            )}
           </motion.div>
 
           {a.keywords.length > 0 && (

@@ -119,6 +119,10 @@ const PRIVACY_HTML = `<!doctype html>
 </body>
 </html>`;
 
+app.get('/healthz', (_req, res) => {
+  res.json({ ok: true, uptime: Math.round(process.uptime()) });
+});
+
 app.get('/privacy', (_req, res) => {
   res.type('html').send(PRIVACY_HTML);
 });

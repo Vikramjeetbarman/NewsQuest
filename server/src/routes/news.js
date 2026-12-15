@@ -163,7 +163,7 @@ function validateHistoricalDay(raw) {
   const today = dayKey();
   if (day > today) throw new HttpError(400, 'Future dates are not available');
   const ageDays = (Date.parse(`${today}T00:00:00Z`) - parsed.getTime()) / 86_400_000;
-  if (ageDays > 366) throw new HttpError(400, 'Please pick a date within the last 12 months');
+  if (ageDays > 366) throw new HttpError(400, 'Archives older than 1 year are coming soon! Please pick a date within the last 12 months.');
   return day;
 }
 

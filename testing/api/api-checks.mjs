@@ -37,6 +37,14 @@ async function runTests() {
     await waitReady();
     console.log('[test] Server is ready on http://localhost:8789');
 
+    // 0. Healthcheck check
+    const healthRes = await fetch('http://localhost:8789/healthz');
+    const healthData = await healthRes.json();
+    if (!healthRes.ok || healthData.ok !== true || typeof healthData.uptime !== 'number') {
+      throw new Error(`Invalid /healthz response: ${healthRes.status} ${JSON.stringify(healthData)}`);
+    }
+    console.log(`[PASS] GET /healthz returned ok=true (uptime=${healthData.uptime})`);
+
     // 1. Meta check (must have demo=false and aiEnabled=true)
     const t0 = Date.now();
     const meta1 = await (await fetch('http://localhost:8789/api/meta')).json();
@@ -106,6 +114,13 @@ async function runTests() {
     // 7. Historical calendar date fetch, AI enhancement on historical article, & validation
     const badDateRes = await fetch('http://localhost:8789/api/news/by-date?day=not-a-date');
     if (badDateRes.status !== 400) throw new Error(`Expected 400 for invalid date, got ${badDateRes.status}`);
+    const oldDay = new Date(Date.now() - 400 * 86_400_000).toISOString().slice(0, 10);
+    const oldDateRes = await fetch(`http://localhost:8789/api/news/by-date?day=${oldDay}`);
+    const oldDateJson = await oldDateRes.json();
+    if (oldDateRes.status !== 400 || !/coming soon/i.test(String(oldDateJson?.error || ''))) {
+      throw new Error(`Expected 400 Coming soon for >1yr date, got ${oldDateRes.status} ${JSON.stringify(oldDateJson)}`);
+    }
+    console.log(`[PASS] >1 year archive date (${oldDay}) cleanly returns Coming soon message`);
     const pastDay = new Date(Date.now() - 14 * 86_400_000).toISOString().slice(0, 10);
     const byDateRes = await fetch(`http://localhost:8789/api/news/by-date?day=${pastDay}`);
     const byDate = await byDateRes.json();
