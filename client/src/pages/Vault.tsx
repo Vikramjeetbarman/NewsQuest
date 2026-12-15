@@ -9,6 +9,7 @@ import { useLive } from '../contexts/LiveContext';
 import { useToast } from '../contexts/ToastContext';
 import { api } from '../lib/api';
 import { cx, timeAgo } from '../lib/format';
+import { openInDefaultBrowser } from '../lib/native';
 import { DIFFICULTY_STYLE, PALETTE, SECTION_ORDER } from '../lib/sections';
 import type { Difficulty, SectionKey, VaultItem } from '../lib/types';
 import { useStartQuiz } from '../lib/useStartQuiz';
@@ -22,7 +23,7 @@ function Item({ it, index, onChange, onRemove }: { it: VaultItem; index: number;
   const [note, setNote] = useState(it.note);
   const [savingNote, setSavingNote] = useState(false);
   const q = it.question;
-  const link = q?.source?.link && /^https:\/\/v\//.test(q.source.link) ? q.source.link : null;
+  const link = q?.source?.link && /^https?:\/\//i.test(q.source.link) ? q.source.link : null;
 
   const patch = async (p: { note?: string; mastered?: boolean }) => {
     try {
@@ -115,9 +116,13 @@ function Item({ it, index, onChange, onRemove }: { it: VaultItem; index: number;
                   Read the story
                 </Link>
                 {link && (
-                  <a href={link} target="_blank" rel="noopener noreferrer" className="btn-ghost !py-1.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => openInDefaultBrowser(link)}
+                    className="btn-ghost !py-1.5 text-xs"
+                  >
                     Source <ExternalLink className="h-3.5 w-3.5" />
-                  </a>
+                  </button>
                 )}
                 <button
                   onClick={async () => {
@@ -169,14 +174,28 @@ export function VaultPage() {
   const practiceIds = useMemo(() => (data?.items ?? []).filter((i) => i.question && !i.mastered).map((i) => i.questionId), [data]);
   const set = (k: keyof Filters, v: string) => setFilters((f) => ({ ...f, [k]: v || undefined }));
 
-  if (authLoading || !user) {
+  if (!authLoading && !user) {
     return (
-      <EmptyState icon={<Bookmark className="h-6 w-6" />} title="Your Vault is empty">
-        Play a quiz and tap <b>Save to Vault</b> on any question to build your revision deck.{' '}
-        <Link to="/arena" className="text-violet-300 hover:underline">
-          Go to the Arena
-        </Link>
+      <EmptyState icon={<Bookmark className="h-6 w-6" />} title="Sign in to use your Vault">
+        Save tricky questions during any quiz, add revision notes, and master them with untimed practice.
+        <div className="mt-6 flex flex-wrap justify-center gap-3">
+          <Link to="/login" className="btn-primary">
+            Sign in
+          </Link>
+          <Link to="/login?mode=register" className="btn-ghost">
+            Create free account
+          </Link>
+        </div>
       </EmptyState>
+    );
+  }
+  if (authLoading) {
+    return (
+      <div className="space-y-4">
+        {Array.from({ length: 4 }, (_, i) => (
+          <Skeleton key={i} className="h-16 w-full rounded-2xl" />
+        ))}
+      </div>
     );
   }
 
@@ -193,12 +212,12 @@ export function VaultPage() {
         }
         actions={
           <div className="flex flex-wrap gap-2">
-            <a href={api.exportUrl('csv')} className="btn-ghost text-sm">
+            <button type="button" onClick={() => void api.exportVault('csv')} className="btn-ghost text-sm">
               <Download className="h-4 w-4" /> CSV
-            </a>
-            <a href={api.exportUrl('json')} className="btn-ghost text-sm">
+            </button>
+            <button type="button" onClick={() => void api.exportVault('json')} className="btn-ghost text-sm">
               <Download className="h-4 w-4" /> JSON
-            </a>
+            </button>
           </div>
         }
       >

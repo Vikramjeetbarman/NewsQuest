@@ -1,13 +1,11 @@
 import { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { api } from './api';
 
 type StartOpts = Parameters<typeof api.startQuiz>[0];
 
 export function useStartQuiz() {
-  const { ensureUser } = useAuth();
   const { toast } = useToast();
   const nav = useNavigate();
   const [starting, setStarting] = useState(false);
@@ -17,7 +15,6 @@ export function useStartQuiz() {
       if (starting) return;
       setStarting(true);
       try {
-        await ensureUser();
         const view = await api.startQuiz(opts);
         nav(`/play/${view.sessionId}`, { state: { view } });
       } catch (e) {
@@ -26,7 +23,7 @@ export function useStartQuiz() {
         setStarting(false);
       }
     },
-    [ensureUser, nav, toast, starting],
+    [nav, toast, starting],
   );
 
   return { start, starting };

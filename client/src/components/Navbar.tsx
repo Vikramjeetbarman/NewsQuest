@@ -1,5 +1,22 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Bookmark, Coins, Flame, Gamepad2, Home, LogIn, LogOut, Menu, Newspaper, Swords, Trophy, User as UserIcon, Volume2, VolumeX, X } from 'lucide-react';
+import {
+  Bookmark,
+  Coins,
+  Flame,
+  Gamepad2,
+  Home,
+  LogIn,
+  LogOut,
+  Menu,
+  Newspaper,
+  Radio,
+  ShieldCheck,
+  Swords,
+  User as UserIcon,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
@@ -13,18 +30,25 @@ const LINKS = [
   { to: '/news', label: 'News', icon: Newspaper },
   { to: '/arena', label: 'Arena', icon: Gamepad2 },
   { to: '/vault', label: 'Vault', icon: Bookmark },
-  { to: '/leaderboard', label: 'Ranks', icon: Trophy },
+];
+
+const MOBILE_TABS = [
+  { to: '/', label: 'Home', icon: Home, end: true },
+  { to: '/news', label: 'News', icon: Newspaper },
+  { to: '/arena', label: 'Arena', icon: Gamepad2 },
+  { to: '/vault', label: 'Vault', icon: Bookmark },
+  { to: '/profile', label: 'Profile', icon: UserIcon },
 ];
 
 export function Logo() {
   return (
     <Link to="/" className="group flex items-center gap-2.5" aria-label="NewsQuest home">
-      <motion.div whileHover={{ rotate: -8, scale: 1.08 }} className="hidden h-9 w-9 place-items-center border-2 border-mauve bg-mauve shadow-hard-sm sm:grid">
+      <motion.div whileHover={{ rotate: -8, scale: 1.08 }} className="grid h-9 w-9 place-items-center border-2 border-mauve bg-mauve shadow-hard-sm">
         <span className="font-masthead text-2xl font-bold leading-none text-peach">N</span>
       </motion.div>
       <div className="leading-none">
-        <div className="nameplate text-xl">NewsQuest</div>
-        <div className="mt-1 hidden font-mono text-[11px] uppercase tracking-[0.14em] text-slate-500 sm:block">Read today . Rank tomorrow</div>
+        <div className="nameplate text-lg sm:text-xl">NewsQuest</div>
+        <div className="mt-1 hidden font-mono text-[11px] uppercase tracking-[0.14em] text-slate-500 sm:block">Read today . Master tomorrow</div>
       </div>
     </Link>
   );
@@ -44,7 +68,7 @@ export function Masthead() {
   const live = status?.mode === 'live';
 
   return (
-    <div className="relative z-10 mx-auto max-w-7xl px-4 pt-4 sm:px-6">
+    <div className="relative z-10 mx-auto hidden max-w-7xl px-4 pt-4 sm:px-6 md:block">
       <div className="dateline flex items-center justify-between gap-4 border-b border-mauve pb-1.5 !text-slate-300">
         <span>
           Vol. {vol} . No. {issue}
@@ -54,7 +78,7 @@ export function Masthead() {
       </div>
       <div className="grid items-center gap-4 py-3 md:py-4 lg:grid-cols-[1fr_auto_1fr]">
         <div className="hidden max-w-[210px] border-2 border-mauve p-2 text-center lg:block">
-          <div className="font-display text-sm font-bold italic leading-tight text-mauve">"Read today. Rank tomorrow."</div>
+          <div className="font-display text-sm font-bold italic leading-tight text-mauve">"Read today. Master tomorrow."</div>
           <div className="dateline mt-1 !text-[11px] !tracking-[0.06em]">Est. 2026 . India edition</div>
         </div>
         <Link to="/" aria-label="NewsQuest front page" className="nameplate justify-self-center text-[length:clamp(1.75rem,9.5vw,2.7rem)] sm:text-7xl lg:text-[5.5rem]">
@@ -73,7 +97,7 @@ export function Masthead() {
         </Link>
         <Link
           to="/sources"
-          title={connected ? 'Connected to live updates' : 'Reconnecting...'}
+          title={connected ? 'Connected to live updates' : 'Offline / Demo mode'}
           className="group hidden max-w-[210px] justify-self-end border-2 border-mauve p-2 text-center text-mauve transition hover:bg-mauve hover:text-peach lg:block"
         >
           <div className="flex items-center justify-center gap-1.5 font-condensed text-[11px] font-semibold uppercase tracking-[0.2em]">
@@ -118,17 +142,23 @@ export function Navbar({ compact = false }: { compact?: boolean }) {
   };
 
   return (
-    <header className="sticky top-0 z-40 border-b-2 border-mauve bg-ink-950">
-      <div className="mx-auto grid h-14 max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-4 px-4 sm:px-6">
+    <header className="pt-safe sticky top-0 z-40 border-b-2 border-mauve bg-ink-950">
+      <div className="mx-auto grid h-14 max-w-7xl grid-cols-[auto_1fr_auto] items-center gap-3 px-4 sm:px-6 lg:grid-cols-[1fr_auto_1fr]">
         <div className="min-w-0">
-          <AnimatePresence initial={false}>
-            {showLogo && (
-              <motion.div key="logo" initial={{ opacity: 0, y: -12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} className="w-fit">
-                <Logo />
-              </motion.div>
-            )}
-          </AnimatePresence>
+          <div className="md:hidden">
+            <Logo />
+          </div>
+          <div className="hidden md:block">
+            <AnimatePresence initial={false}>
+              {showLogo && (
+                <motion.div key="logo" initial={{ opacity: 0, y: -12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} className="w-fit">
+                  <Logo />
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
         </div>
+
         <nav className="hidden items-center lg:flex">
           {LINKS.map((l, i) => (
             <div key={l.to} className="flex items-center">
@@ -158,7 +188,7 @@ export function Navbar({ compact = false }: { compact?: boolean }) {
 
         <div className="col-start-3 flex items-center justify-end gap-2">
           {showPlay && (
-            <Link to="/arena?mode=daily" className="btn-cta !min-h-0 !px-3 !py-1.5 !text-xs !tracking-[0.16em]" title="Play today's challenge">
+            <Link to="/arena?mode=daily" className="btn-cta hidden !min-h-0 !px-3 !py-1.5 !text-xs !tracking-[0.16em] sm:inline-flex" title="Play today's challenge">
               <Swords className="h-4 w-4" /> Play
             </Link>
           )}
@@ -168,7 +198,7 @@ export function Navbar({ compact = false }: { compact?: boolean }) {
 
           {user ? (
             <>
-              <div className="hidden items-center gap-3 border-2 border-mauve bg-sage py-0.5 pl-3 pr-0.5 shadow-hard-sm sm:flex">
+              <div className="flex items-center gap-2 border-2 border-mauve bg-sage py-0.5 pl-2.5 pr-0.5 shadow-hard-sm sm:gap-3 sm:pl-3">
                 <span
                   className={cx('flex items-center gap-1 font-mono text-xs font-bold text-mauve', !user.activeToday && 'opacity-50')}
                   title={user.activeToday ? 'Day streak - today is done' : 'Day streak - answer any question today to keep it'}
@@ -176,38 +206,32 @@ export function Navbar({ compact = false }: { compact?: boolean }) {
                   <Flame className="h-3.5 w-3.5" />
                   {user.streak}
                 </span>
-                <span className="flex items-center gap-1 font-mono text-xs font-bold text-mauve" title="Coins">
+                <span className="hidden items-center gap-1 font-mono text-xs font-bold text-mauve sm:flex" title="Coins">
                   <Coins className="h-3.5 w-3.5" />
                   {fmtNum(user.coins)}
                 </span>
                 <Link to="/profile" title={`Level ${user.level.level} · ${user.level.title}`}>
-                  <ProgressRing value={user.level.progress} size={34} stroke={3}>
+                  <ProgressRing value={user.level.progress} size={32} stroke={3}>
                     <span className="text-base leading-none">{user.avatar}</span>
                   </ProgressRing>
                 </Link>
               </div>
 
-              {user.isGuest ? (
-                <Link to="/login" className="btn-ghost hidden !px-2.5 !py-1.5 !text-xs lg:inline-flex" title="Sign in, or create an account to keep your guest progress">
-                  <LogIn className="h-4 w-4" /> Sign in
-                </Link>
-              ) : (
-                <button
-                  onClick={async () => {
-                    await logout();
-                    nav('/');
-                  }}
-                  className="btn-subtle hidden !p-2 lg:inline-flex"
-                  aria-label="Log out"
-                  title="Log out"
-                >
-                  <LogOut className="h-4 w-4" />
-                </button>
-              )}
+              <button
+                onClick={async () => {
+                  await logout();
+                  nav('/');
+                }}
+                className="btn-subtle hidden !p-2 lg:inline-flex"
+                aria-label="Log out"
+                title="Log out"
+              >
+                <LogOut className="h-4 w-4" />
+              </button>
             </>
           ) : (
-            <Link to="/login" className="btn-ghost hidden !py-2 sm:inline-flex">
-              <LogIn className="h-4 w-4" /> Sign in
+            <Link to="/login" className="btn-ghost !px-2.5 !py-1.5 !text-xs sm:!py-2">
+              <LogIn className="h-4 w-4" /> <span className="hidden sm:inline">Accounts</span>
             </Link>
           )}
 
@@ -227,9 +251,9 @@ export function Navbar({ compact = false }: { compact?: boolean }) {
           >
             <div className="flex flex-col gap-1 p-3">
               {[
-                ...LINKS,
-                ...(user ? [{ to: '/profile', label: 'Profile', icon: UserIcon }] : []),
-                ...(user && user.isGuest ? [{ to: '/login', label: 'Sign in', icon: LogIn }] : []),
+                { to: '/sources', label: 'News sources & server', icon: Radio },
+                { to: '/privacy', label: 'Privacy Policy', icon: ShieldCheck },
+                { to: '/login', label: user ? 'Switch local account' : 'Sign in / Create account', icon: LogIn },
               ].map((l) => (
                 <NavLink
                   key={l.to}
@@ -246,7 +270,7 @@ export function Navbar({ compact = false }: { compact?: boolean }) {
                 </NavLink>
               ))}
 
-              {user && !user.isGuest && (
+              {user && (
                 <button
                   onClick={async () => {
                     setOpen(false);
@@ -263,5 +287,33 @@ export function Navbar({ compact = false }: { compact?: boolean }) {
         )}
       </AnimatePresence>
     </header>
+  );
+}
+
+export function MobileTabBar() {
+  return (
+    <nav
+      aria-label="Primary mobile navigation"
+      className="pb-safe fixed inset-x-0 bottom-0 z-50 border-t-2 border-mauve bg-ink-950/95 backdrop-blur lg:hidden"
+    >
+      <div className="mx-auto grid max-w-md grid-cols-5">
+        {MOBILE_TABS.map((t) => (
+          <NavLink
+            key={t.to}
+            to={t.to}
+            end={t.end}
+            className={({ isActive }) =>
+              cx(
+                'flex flex-col items-center justify-center gap-1 py-2.5 font-condensed text-[11px] font-semibold uppercase tracking-[0.14em] transition-colors',
+                isActive ? 'bg-mauve text-peach' : 'text-slate-400 hover:text-white',
+              )
+            }
+          >
+            <t.icon className="h-4 w-4" />
+            <span>{t.label}</span>
+          </NavLink>
+        ))}
+      </div>
+    </nav>
   );
 }

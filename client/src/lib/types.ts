@@ -10,7 +10,7 @@ export type SectionKey =
   | 'opinion'
   | 'entertainment';
 
-export type SourceKey = 'pib' | 'air' | 'toi' | 'hindu' | 'archive';
+export type SourceKey = 'pib' | 'toi' | 'hindu' | 'archive';
 export type Difficulty = 'easy' | 'medium' | 'hard' | 'expert';
 export type ModeKey = 'classic' | 'blitz' | 'survival' | 'daily' | 'practice' | 'article';
 export type PowerupKey = 'fifty' | 'time' | 'skip';
@@ -151,9 +151,15 @@ export interface UserStats {
   expertCorrect: number;
   survivalBest: number;
   blitzBest: number;
+  nightOwl?: number;
+  earlyBird?: number;
   deepReads: number;
   powerups: number;
+  reads?: number;
   sectionCorrect: Partial<Record<SectionKey, number>>;
+  sectionStats?: Partial<Record<SectionKey, Breakdown>>;
+  typeStats?: Record<string, Breakdown>;
+  diffStats?: Partial<Record<Difficulty, Breakdown>>;
 }
 
 export interface User {
@@ -161,7 +167,6 @@ export interface User {
   username: string;
   displayName: string;
   avatar: string;
-  isGuest: boolean;
   xp: number;
   coins: number;
   streak: number;
@@ -284,6 +289,7 @@ export interface QuizSummary {
   leveledUp: boolean;
   totals: { xp: number; coins: number };
   achievements: Achievement[];
+  anonymous?: boolean;
   review: {
     questionId: string;
     choice: number | null;
@@ -371,25 +377,7 @@ export interface Profile {
   achievements: Achievement[];
   vault: { total: number; mastered: number; recent: { questionId: string; prompt: string; section: SectionKey; mastered: boolean; savedAt: number }[] };
   reads: number;
-  rank: number;
   avatars: string[];
-}
-
-export interface LeaderRow {
-  rank: number;
-  displayName: string;
-  avatar: string;
-  score: number;
-  level: number;
-  title: string;
-  streak: number;
-  isYou: boolean;
-}
-
-export interface LeaderMe {
-  rank: number | null;
-  score: number;
-  isGuest: boolean;
 }
 
 export interface FeedInfo {

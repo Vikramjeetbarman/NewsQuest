@@ -1,8 +1,19 @@
 import { motion } from 'framer-motion';
-import { AlertTriangle, CheckCircle2, CircleDashed, Clock, Database, RefreshCw, ShieldAlert, WifiOff, XCircle, type LucideIcon } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  CircleDashed,
+  Clock,
+  Database,
+  RefreshCw,
+  Server,
+  ShieldAlert,
+  WifiOff,
+  XCircle,
+  type LucideIcon,
+} from 'lucide-react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { PageHeader, Skeleton, Spinner, sectionLabel } from '../components/ui';
-import { useAuth } from '../contexts/AuthContext';
 import { useLive } from '../contexts/LiveContext';
 import { useToast } from '../contexts/ToastContext';
 import { api } from '../lib/api';
@@ -18,13 +29,20 @@ const STATUS: Record<FeedInfo['status'], { icon: LucideIcon; cls: string; label:
 };
 
 export function SourcesPage() {
-  const { ensureUser } = useAuth();
   const { toast } = useToast();
-  const { status: liveStatus, newsVersion } = useLive();
-  const [data, setData] = useState<{ feeds: FeedInfo[]; status: PipelineStatus } | null>(null);
+  const { status: liveStatus, newsVersion, refreshMeta } = useLive();
+  const [data, setData] = useState<{ feeds: FeedInfo[]; status: PipelineStatus; apiBaseUrl: string | null } | null>(null);
+  const [serverInput, setServerInput] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback((signal?: AbortSignal) => api.sources({ signal }).then(setData, () => {}), []);
+  const load = useCallback(
+    (signal?: AbortSignal) =>
+      api.sources({ signal }).then((d) => {
+        setData(d);
+        setServerInput(d.apiBaseUrl || '');
+      }, () => {}),
+    [],
+  );
 
   useEffect(() => {
     const ac = new AbortController();
@@ -37,12 +55,27 @@ export function SourcesPage() {
   const refresh = async () => {
     setBusy(true);
     try {
-      await ensureUser();
       const r = await api.refresh();
-      toast(r.skipped ? 'A fetch is already running.' : `Fetch complete - ${r.added ?? 0} new stories.`, 'success');
+      toast(r.synced ? `Synced live feeds (${r.added} new).` : 'Connect a Render server URL below to sync live feeds.', r.synced ? 'success' : 'info');
+      await refreshMeta();
       await load();
     } catch (e) {
       toast((e as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveServer = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const r = await api.setServerUrl(serverInput.trim() || null);
+      toast(r.synced ? 'Connected & synced with server!' : 'Switched to offline Demo Archive.', 'success');
+      await refreshMeta();
+      await load();
+    } catch (err) {
+      toast((err as Error).message, 'error');
     } finally {
       setBusy(false);
     }
@@ -61,13 +94,33 @@ export function SourcesPage() {
         }
         actions={
           <button onClick={refresh} disabled={busy || status?.running} className="btn-primary">
-            {busy || status?.running ? <Spinner className="h-4 w-4" /> : <RefreshCw className="h-4 w-4" />} Fetch now
+            {busy || status?.running ? <Spinner className="h-4 w-4" /> : <RefreshCw className="h-4 w-4" />} Sync now
           </button>
         }
       >
-        NewsQuest polls the public RSS feeds of the Press Information Bureau (PIB), The Times of India, and The Hindu, summarises each release
-        and generates exam-style questions automatically. Every story credits its source and links to the original. NewsQuest is not affiliated with any of them.
+        NewsQuest syncs news summaries and MCQs from the NewsQuest Render server (which polls PIB, The Times of India, and The Hindu). Every story credits its source and opens the original in your device browser.
       </PageHeader>
+
+      <form onSubmit={saveServer} className="card space-y-3 p-5">
+        <div className="flex items-center gap-2 font-display text-lg font-bold text-white">
+          <Server className="h-5 w-5 text-mauve" /> NewsQuest API Server (Render)
+        </div>
+        <p className="text-xs text-slate-400">
+          Set your live Render backend URL (for example <code className="font-mono text-white">https://newsquest-api.onrender.com</code>). Leave blank to use the bundled offline Demo Archive only.
+        </p>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <input
+            className="input flex-1"
+            type="url"
+            placeholder="https://your-service.onrender.com"
+            value={serverInput}
+            onChange={(e) => setServerInput(e.target.value)}
+          />
+          <button type="submit" disabled={busy} className="btn-primary shrink-0">
+            Save & Sync
+          </button>
+        </div>
+      </form>
 
       {status ? (
         <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
@@ -92,9 +145,7 @@ export function SourcesPage() {
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex gap-3 rounded-2xl border-2 border-border-mauve bg-peach p-5 text-sm text-mauve shadow-hard-sm">
           <AlertTriangle className="-mt-0.5 h-5 w-5 shrink-0 text-mauve" />
           <div>
-            <b>The news feeds are blocked on this network.</b> A corporate proxy or firewall is returning a block page instead of the RSS feed.
-            NewsQuest keeps working on its built-in demo archive and will
-            switch to live news automatically as soon as a fetch succeeds (for example on a home network). Nothing needs to change in the app.
+            <b>The news feeds are blocked on the server network.</b> NewsQuest keeps working offline on its built-in Demo Archive and will switch to live news automatically once feeds succeed.
           </div>
         </motion.div>
       )}

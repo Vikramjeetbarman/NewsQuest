@@ -1,16 +1,14 @@
 import { Router } from 'express';
 import { config } from '../config.js';
-import { all, one, run } from '../db.js';
 import { buildDigest } from '../nlp/analyze.js';
 import { truncate } from '../nlp/text.js';
-import { QUESTION_TYPES, rowToArticle } from '../quiz/engine.js';
+import { QUESTION_TYPES } from '../quiz/engine.js';
 import { aiEnabled } from '../services/ai.js';
-import { evaluateAchievements, updateStats } from '../services/gamification.js';
-import { requireUser } from '../services/auth.js';
 import { SECTIONS, SOURCES } from '../services/feeds.js';
 import { feedState } from '../services/fetcher.js';
 import { sseHandler } from '../services/live.js';
-import { demoScope, deepenArticle, enhanceWithAI, publicStatus, runCycle } from '../services/pipeline.js';
+import { getArticle, getArticles, getQuestionsForArticle, getQuestionsForScope, getStoreVersion } from '../services/newsStore.js';
+import { deepenArticle, demoScope, enhanceWithAI, publicStatus, runCycle } from '../services/pipeline.js';
 import { HttpError, asyncH, rateLimit, vEnum, vInt, vStr } from '../util.js';
 
 export const newsRouter = Router();
@@ -18,24 +16,21 @@ export const newsRouter = Router();
 const SECTION_KEYS = Object.keys(SECTIONS);
 const SOURCE_KEYS = Object.keys(SOURCES);
 const ID = /^[a-f0-9]{16}$/;
-const ARTICLE_CARD_COLS =
-  'id, source, section, title, description, image, link, published_at, summary, keywords, is_demo, deep, ai';
-const ARTICLE_TREND_COLS = `${ARTICLE_CARD_COLS}, entities`;
-const ARTICLE_DIGEST_COLS = 'id, section, title, description, published_at, summary, keywords, entities';
-const ARTICLE_RELATED_COLS = 'id, section, title, entities';
 let trendingCache = null;
 const relatedCache = new Map();
 let metaCache = null;
 let tickerCache = null;
+const digestCache = new Map();
 
 export function invalidateNewsCaches() {
   trendingCache = null;
   metaCache = null;
   tickerCache = null;
   relatedCache.clear();
+  digestCache.clear();
 }
 
-function card(a, counts) {
+function card(a) {
   return {
     id: a.id,
     source: a.source,
@@ -48,31 +43,27 @@ function card(a, counts) {
     tldr: a.summary?.tldr || '',
     readingTime: a.summary?.readingTime || 1,
     keywords: (a.keywords || []).slice(0, 4).map((k) => k.text),
-    questionCount: counts.get(a.id) || 0,
+    questionCount: getQuestionsForArticle(a.id).length,
     isDemo: a.isDemo,
     deep: a.deep,
     ai: a.ai,
   };
 }
 
-async function cards(articles) {
-  const rows = await all('SELECT article_id, COUNT(*) AS n FROM questions WHERE article_id = ANY($1) GROUP BY article_id', [
-    articles.map((a) => a.id),
-  ]);
-  const counts = new Map(rows.map((r) => [r.article_id, r.n]));
-  return articles.map((a) => card(a, counts));
-}
-
-async function sectionCounts(scope) {
-  const [rows, qs] = await Promise.all([
-    all('SELECT section, COUNT(*) AS n, MAX(published_at) AS latest FROM articles WHERE is_demo = $1 GROUP BY section', [scope]),
-    all(
-      'SELECT q.section, COUNT(*) AS n FROM questions q JOIN articles a ON a.id = q.article_id WHERE a.is_demo = $1 GROUP BY q.section',
-      [scope],
-    ),
-  ]);
-  const art = new Map(rows.map((r) => [r.section, r]));
-  const qn = new Map(qs.map((r) => [r.section, r.n]));
+function sectionCounts(isDemo) {
+  const articles = getArticles({ isDemo });
+  const questions = getQuestionsForScope(isDemo);
+  const art = new Map();
+  for (const a of articles) {
+    const cur = art.get(a.section) || { n: 0, latest: null };
+    cur.n++;
+    if (cur.latest === null || a.publishedAt > cur.latest) cur.latest = a.publishedAt;
+    art.set(a.section, cur);
+  }
+  const qn = new Map();
+  for (const q of questions) {
+    qn.set(q.section, (qn.get(q.section) || 0) + 1);
+  }
   return SECTION_KEYS.map((key) => ({
     key,
     ...SECTIONS[key],
@@ -86,12 +77,13 @@ newsRouter.get(
   '/meta',
   asyncH(async (_req, res) => {
     const scope = demoScope();
+    const version = getStoreVersion();
     const now = Date.now();
-    if (metaCache && metaCache.scope === scope && now - metaCache.at < 60_000) {
+    if (metaCache && metaCache.scope === scope && metaCache.version === version && now - metaCache.at < 60_000) {
       return res.json(metaCache.data);
     }
     const data = {
-      sections: await sectionCounts(scope),
+      sections: sectionCounts(scope === 1),
       sources: SOURCES,
       status: publicStatus(),
       questionTypes: QUESTION_TYPES,
@@ -100,8 +92,32 @@ newsRouter.get(
       demo: scope === 1,
       timezone: config.timezone,
     };
-    metaCache = { scope, at: now, data };
+    metaCache = { scope, version, at: now, data };
     res.json(data);
+  }),
+);
+
+newsRouter.get(
+  '/bundle',
+  asyncH(async (_req, res) => {
+    const scope = demoScope();
+    const isDemo = scope === 1;
+    const version = getStoreVersion();
+    const feeds = [...feedState.values()].map(({ etag: _e, lastModified: _l, ...f }) => ({
+      ...f,
+      sourceName: SOURCES[f.source]?.name,
+    }));
+    res.json({
+      version,
+      generatedAt: Date.now(),
+      demo: isDemo,
+      status: publicStatus(),
+      aiEnabled: aiEnabled(),
+      fullTextMode: config.fullTextMode,
+      feeds,
+      articles: isDemo ? [] : getArticles({ isDemo: false }),
+      questions: isDemo ? [] : getQuestionsForScope(false),
+    });
   }),
 );
 
@@ -113,21 +129,18 @@ newsRouter.get(
     const q = vStr(req.query.q, { name: 'Search', max: 80, optional: true });
     const limit = vInt(req.query.limit, { min: 1, max: 60, def: 24 });
     const offset = vInt(req.query.offset, { min: 0, max: 5000, def: 0 });
-    const args = [demoScope()];
-    const p = (v) => `$${args.push(v)}`;
-    const where = ['is_demo = $1'];
-    if (section) where.push(`section = ${p(section)}`);
-    if (source) where.push(`source = ${p(source)}`);
-    if (q) {
-      const like = p(`%${q.replace(/[\%_]/g, (m) => `\\${m}`)}%`);
-      where.push(`(title ILIKE ${like} OR description ILIKE ${like})`);
-    }
-    const w = where.join(' AND ');
-    const [count, rows] = await Promise.all([
-      one(`SELECT COUNT(*) AS n FROM articles WHERE ${w}`, args.slice()),
-      all(`SELECT ${ARTICLE_CARD_COLS} FROM articles WHERE ${w} ORDER BY published_at DESC, id LIMIT ${p(limit)} OFFSET ${p(offset)}`, args),
-    ]);
-    res.json({ items: await cards(rows.map(rowToArticle)), total: count.n });
+    const isDemo = demoScope() === 1;
+    const needle = q ? q.toLowerCase() : null;
+
+    const filtered = getArticles({ isDemo }).filter((a) => {
+      if (section && a.section !== section) return false;
+      if (source && a.source !== source) return false;
+      if (needle && !a.title.toLowerCase().includes(needle) && !a.description.toLowerCase().includes(needle)) return false;
+      return true;
+    });
+
+    const page = filtered.slice(offset, offset + limit);
+    res.json({ items: page.map(card), total: filtered.length });
   }),
 );
 
@@ -135,15 +148,14 @@ newsRouter.get(
   '/news/ticker',
   asyncH(async (_req, res) => {
     const scope = demoScope();
+    const version = getStoreVersion();
     const now = Date.now();
-    if (tickerCache && tickerCache.scope === scope && now - tickerCache.at < 60_000) {
+    if (tickerCache && tickerCache.scope === scope && tickerCache.version === version && now - tickerCache.at < 60_000) {
       return res.json(tickerCache.data);
     }
-    const rows = await all('SELECT id, title, section, source, published_at FROM articles WHERE is_demo = $1 ORDER BY published_at DESC LIMIT 15', [
-      scope,
-    ]);
-    const data = { items: rows.map((r) => ({ id: r.id, title: r.title, section: r.section, source: r.source, publishedAt: r.published_at })) };
-    tickerCache = { scope, at: now, data };
+    const rows = getArticles({ isDemo: scope === 1 }).slice(0, 15);
+    const data = { items: rows.map((r) => ({ id: r.id, title: r.title, section: r.section, source: r.source, publishedAt: r.publishedAt })) };
+    tickerCache = { scope, version, at: now, data };
     res.json(data);
   }),
 );
@@ -152,93 +164,89 @@ newsRouter.get(
   '/news/trending',
   asyncH(async (_req, res) => {
     const scope = demoScope();
-    const stamp = await one('SELECT MAX(fetched_at) AS fetched, COUNT(*) AS count FROM articles WHERE is_demo = $1', [scope]);
-    const key = `${scope}:${stamp.fetched}:${stamp.count}`;
+    const version = getStoreVersion();
+    const key = `${scope}:${version}`;
     if (trendingCache?.key === key && Date.now() - trendingCache.createdAt < 5 * 60_000) {
       return res.json(trendingCache.data);
     }
-    const rows = (await all(`SELECT ${ARTICLE_TREND_COLS} FROM articles WHERE is_demo = $1 ORDER BY published_at DESC LIMIT 150`, [scope])).map(
-      rowToArticle,
-    );
+    const rows = getArticles({ isDemo: scope === 1 }).slice(0, 150);
     const topics = new Map();
-    for (const a of rows)
-      for (const e of a.entities || [])
+    for (const a of rows) {
+      for (const e of a.entities || []) {
         if (['MISC', 'TERM'].includes(e.type) && e.text !== 'India') {
-          const key = e.text.toLowerCase();
-          const t = topics.get(key) || { term: e.text, type: e.type, count: 0, mentions: 0, articleIds: [] };
-          if (!t.articleIds[t.articleIds.length - 1] !== a.id) {
+          const k = e.text.toLowerCase();
+          const t = topics.get(k) || { term: e.text, type: e.type, count: 0, mentions: 0, articleIds: [] };
+          if (t.articleIds[t.articleIds.length - 1] !== a.id) {
             t.count++;
             t.articleIds.push(a.id);
           }
           t.mentions += e.count;
-          topics.set(key, t);
+          topics.set(k, t);
         }
+      }
+    }
     const list = [...topics.values()]
       .sort((x, y) => y.count - x.count || y.mentions - x.mentions)
       .slice(0, 16)
       .map((t) => ({ ...t, articleIds: t.articleIds.slice(0, 6) }));
     const hot = new Set(list.slice(0, 8).flatMap((t) => t.articleIds));
     const stories = rows.filter((a) => hot.has(a.id)).slice(0, 6);
-    const data = { topics: list, stories: await cards(stories) };
+    const data = { topics: list, stories: stories.map(card) };
     trendingCache = { key, createdAt: Date.now(), data };
     res.json(data);
   }),
 );
 
-const digestCache = new Map();
 newsRouter.get(
   '/sections/:section/digest',
   asyncH(async (req, res) => {
     const section = req.params.section === 'all' ? 'all' : vEnum(req.params.section, SECTION_KEYS, null);
     if (!section) throw new HttpError(404, 'Unknown section');
     const scope = demoScope();
-    const stamp = await one('SELECT MAX(fetched_at) AS f, COUNT(*) AS n FROM articles WHERE is_demo = $1', [scope]);
-    const key = `${section}:${scope}:${stamp.f}:${stamp.n}`;
+    const version = getStoreVersion();
+    const key = `${section}:${scope}:${version}`;
     if (!digestCache.has(key)) {
-      const rows =
-        section === 'all'
-          ? await all(`SELECT ${ARTICLE_DIGEST_COLS} FROM articles WHERE is_demo = $1 ORDER BY published_at DESC LIMIT 80`, [scope])
-          : await all(`SELECT ${ARTICLE_DIGEST_COLS} FROM articles WHERE is_demo = $1 AND section = $2 ORDER BY published_at DESC LIMIT 60`, [
-              scope,
-              section,
-            ]);
+      const allInScope = getArticles({ isDemo: scope === 1 });
+      const rows = section === 'all' ? allInScope.slice(0, 80) : allInScope.filter((a) => a.section === section).slice(0, 60);
       if (digestCache.size > 50) digestCache.clear();
-      digestCache.set(key, { section, generatedAt: Date.now(), ...buildDigest(rows.map(rowToArticle)) });
+      digestCache.set(key, { section, generatedAt: Date.now(), ...buildDigest(rows) });
     }
     res.json(digestCache.get(key));
   }),
 );
 
-const ARTICLE_LOAD_COLS =
-  'id, source, section, feed_id, title, title_key, link, description, content, image, author, published_at, fetched_at, summary, keywords, entities, is_demo, deep, ai';
-
-async function loadArticle(id) {
+function loadArticle(id) {
   if (!ID.test(id)) throw new HttpError(404, 'Article not found');
-  const row = await one(`SELECT ${ARTICLE_LOAD_COLS} FROM articles WHERE id = $1`, [id]);
-  if (!row) throw new HttpError(404, 'Article not found');
-  return rowToArticle(row);
+  const a = getArticle(id);
+  if (!a) throw new HttpError(404, 'Article not found');
+  return a;
 }
 
 newsRouter.get(
   '/articles/:id',
   asyncH(async (req, res) => {
-    const a = await loadArticle(req.params.id);
-    const qs = await all('SELECT type, difficulty, COUNT(*) AS n FROM questions WHERE article_id = $1 GROUP BY type, difficulty', [a.id]);
+    const a = loadArticle(req.params.id);
+    const artQs = getQuestionsForArticle(a.id);
+    const breakdownMap = new Map();
+    for (const q of artQs) {
+      const k = `${q.type}:${q.difficulty}`;
+      const cur = breakdownMap.get(k) || { type: q.type, difficulty: q.difficulty, n: 0 };
+      cur.n++;
+      breakdownMap.set(k, cur);
+    }
+    const qs = [...breakdownMap.values()];
 
+    const version = getStoreVersion();
     let relatedCards = [];
     const cached = relatedCache.get(a.id);
-    if (cached && Date.now() - cached.at < 10 * 60_000) {
+    if (cached && cached.version === version && Date.now() - cached.at < 10 * 60_000) {
       relatedCards = cached.cards;
     } else {
       const keyEnts = (x) => (x.entities || []).filter((e) => !['MISC', 'TERM'].includes(e.type) && e.text !== 'India');
       const ents = new Set(keyEnts(a).slice(0, 6).map((e) => e.text.toLowerCase()));
-      const relatedCandidates = (
-        await all(
-          `SELECT ${ARTICLE_RELATED_COLS} FROM articles WHERE is_demo = $1 AND id != $2 ORDER BY published_at DESC LIMIT 40`,
-          [a.isDemo ? 1 : 0, a.id],
-        )
-      )
-        .map(rowToArticle)
+      const related = getArticles({ isDemo: a.isDemo })
+        .filter((o) => o.id !== a.id)
+        .slice(0, 40)
         .map((o) => {
           const shared = new Set(keyEnts(o).filter((e) => ents.has(e.text.toLowerCase())).map((e) => e.text.toLowerCase())).size;
           const same = o.section === a.section;
@@ -247,38 +255,22 @@ newsRouter.get(
         .filter((x) => x.shared >= 2 || (x.shared === 1 && x.o.section === a.section))
         .sort((x, y) => y.score - x.score)
         .slice(0, 4)
-        .map((x) => x.o.id);
+        .map((x) => x.o);
 
-      const relatedRows = relatedCandidates.length
-        ? await all(`SELECT ${ARTICLE_CARD_COLS} FROM articles WHERE id = ANY($1)`, [relatedCandidates])
-        : [];
-      const relatedById = new Map(relatedRows.map(rowToArticle).map((article) => [article.id, article]));
-      const related = relatedCandidates.map((id) => relatedById.get(id)).filter(Boolean);
-      relatedCards = (await cards(related));
+      relatedCards = related.map(card);
       if (relatedCache.size > 200) relatedCache.clear();
-      relatedCache.set(a.id, { at: Date.now(), cards: relatedCards });
+      relatedCache.set(a.id, { at: Date.now(), version, cards: relatedCards });
     }
 
-    const read = req.user ? Boolean(await one('SELECT 1 FROM reads WHERE user_id = $1 AND article_id = $2 LIMIT 1', [req.user.id, a.id])) : false;
-    const [main] = await cards([a]);
+    const main = card(a);
     res.json({
       article: { ...main, content: a.content || a.description, summary: a.summary, keywords: a.keywords, entities: a.entities, author: a.author },
-      questions: { total: qs.reduce((s, r) => s + r.n, 0), breakdown: qs },
+      questions: { total: artQs.length, breakdown: qs },
       related: relatedCards,
-      read,
-      canDeepRead: !a.isDemo && !a.deep && config.fullTextMode !== 'off',
-      canAI: aiEnabled(),
+      read: false,
+      canDeepRead: a.source === 'pib' && !a.isDemo && !a.deep && config.fullTextMode !== 'off',
+      canAi: aiEnabled(),
     });
-  }),
-);
-
-newsRouter.post(
-  '/articles/:id/read',
-  asyncH(async (req, res) => {
-    const a = await loadArticle(req.params.id);
-    if (!req.user) return res.json({ ok: true, achievements: [] });
-    await run('INSERT INTO reads (user_id, article_id, read_at) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [req.user.id, a.id, Date.now()]);
-    res.json({ ok: true, achievements: await evaluateAchievements(req.user.id) });
   }),
 );
 
@@ -287,26 +279,22 @@ newsRouter.post(
   '/articles/:id/deep',
   deepLimiter,
   asyncH(async (req, res) => {
-    await loadArticle(req.params.id);
+    loadArticle(req.params.id);
     const updated = await deepenArticle(req.params.id);
-    let achievements = [];
-    if (req.user) {
-      await updateStats(req.user.id, (s) => s.deepReads++);
-      achievements = await evaluateAchievements(req.user.id);
-    }
-    res.json({ ok: true, article: updated.id, achievements });
+    invalidateNewsCaches();
+    res.json({ ok: true, article: updated, questions: getQuestionsForArticle(updated.id) });
   }),
 );
 
 const aiLimiter = rateLimit({ windowMs: 60_000, max: 4, key: 'ai' });
 newsRouter.post(
   '/articles/:id/ai',
-  requireUser,
   aiLimiter,
   asyncH(async (req, res) => {
-    await loadArticle(req.params.id);
+    loadArticle(req.params.id);
     const out = await enhanceWithAI(req.params.id);
-    res.json({ ok: true, added: out.added });
+    invalidateNewsCaches();
+    res.json({ ok: true, added: out.added, article: out.article, questions: getQuestionsForArticle(out.article.id) });
   }),
 );
 
@@ -318,10 +306,8 @@ newsRouter.get('/sources', (_req, res) => {
 const refreshLimiter = rateLimit({ windowMs: 60_000, max: 2, key: 'refresh' });
 newsRouter.post(
   '/admin/refresh',
-  requireUser,
   refreshLimiter,
-  asyncH(async (req, res) => {
-    if (!req.user || req.user.is_guest) throw new HttpError(403, 'Forbidden: registered user required');
+  asyncH(async (_req, res) => {
     const r = await runCycle();
     invalidateNewsCaches();
     res.json({ ...r, status: publicStatus() });

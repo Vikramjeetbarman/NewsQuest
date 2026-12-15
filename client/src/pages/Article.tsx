@@ -23,6 +23,7 @@ import { useLive } from '../contexts/LiveContext';
 import { useToast } from '../contexts/ToastContext';
 import { api } from '../lib/api';
 import { cx, fmtDate, timeAgo } from '../lib/format';
+import { openInDefaultBrowser } from '../lib/native';
 import { DIFFICULTY_STYLE, SECTION_STYLE } from '../lib/sections';
 import type { ArticleResponse, Difficulty } from '../lib/types';
 import { useStartQuiz } from '../lib/useStartQuiz';
@@ -261,9 +262,13 @@ export function ArticlePage() {
 
           {link && (
             <div className="mt-6 flex flex-wrap gap-2 border-t-2 border-mauve/15 pt-5">
-              <a href={link} target="_blank" rel="noopener noreferrer" className="btn-ghost">
-                Read original release <ExternalLink className="h-4 w-4" />
-              </a>
+              <button
+                type="button"
+                onClick={() => openInDefaultBrowser(link)}
+                className="btn-ghost"
+              >
+                Read full story in browser <ExternalLink className="h-4 w-4" />
+              </button>
             </div>
           )}
 

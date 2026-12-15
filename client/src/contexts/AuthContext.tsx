@@ -6,10 +6,12 @@ interface AuthApi {
   user: User | null;
   loading: boolean;
   refresh: () => Promise<User | null>;
-  ensureUser: () => Promise<User>;
   login: (u: string, p: string) => Promise<void>;
   register: (u: string, p: string, displayName?: string) => Promise<void>;
+  switchAccount: (id: string, p?: string) => Promise<void>;
   logout: () => Promise<void>;
+  deleteAccount: (id?: string) => Promise<void>;
+  importBackup: (jsonText: string) => Promise<void>;
   setUser: (u: User | null) => void;
 }
 
@@ -39,18 +41,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       refresh,
       setUser,
-      ensureUser: async () => {
-        if (user) return user;
-        const { user: u } = await api.guest();
-        setUser(u);
-        return u;
-      },
       login: async (u, p) => setUser((await api.login(u, p)).user),
       register: async (u, p, d) => setUser((await api.register(u, p, d)).user),
+      switchAccount: async (id, p = '') => setUser((await api.switchAccount(id, p)).user),
       logout: async () => {
         await api.logout();
         setUser(null);
       },
+      deleteAccount: async (id?: string) => {
+        await api.deleteAccount(id);
+        const { user: next } = await api.me();
+        setUser(next);
+      },
+      importBackup: async (jsonText: string) => setUser((await api.importBackup(jsonText)).user),
     }),
     [user, loading, refresh],
   );

@@ -1,19 +1,19 @@
-// Quick selftest script
-import { pool, closeDb } from '../server/src/db.js';
+// Quick selftest script for stateless NewsQuest engine
+import { seedDemo } from '../server/src/services/pipeline.js';
+import { getArticles, getQuestionsForScope } from '../server/src/services/newsStore.js';
+import { buildDigest } from '../server/src/nlp/analyze.js';
 
-console.log('[selftest] Checking database connection...');
-const res = await pool.query('SELECT 1 AS ok, current_database() AS db');
-if (res.rows[0]?.ok !== 1) throw new Error('Database ping failed');
-console.log(`[selftest] Database connected: ${res.rows[0].db}`);
+const seeded = seedDemo();
+const demoArticles = getArticles({ isDemo: true });
+const demoQuestions = getQuestionsForScope(true);
+console.log(`[selftest] In-memory demo archive: ${demoArticles.length} articles (newly seeded: ${seeded}), ${demoQuestions.length} questions`);
+if (demoArticles.length === 0 || demoQuestions.length < 100) {
+  throw new Error('Demo archive failed to populate in memory');
+}
 
-console.log('[selftest] Checking articles table count...');
-const artRes = await pool.query('SELECT count(*) AS total FROM articles');
-console.log(`[selftest] Articles in DB: ${artRes.rows[0].total}`);
-
-console.log('[selftest] Checking questions table count...');
-const qRes = await pool.query('SELECT count(*) AS total FROM questions');
-console.log(`[selftest] Questions in DB: ${qRes.rows[0].total}`);
-
-await closeDb();
+const digest = buildDigest(demoArticles);
+if (!digest.brief.length || !digest.storylines.length) {
+  throw new Error('Digest generation failed');
+}
+console.log(`[selftest] Generated digest: ${digest.brief.length} brief items, ${digest.storylines.length} storylines`);
 console.log('[selftest] All checks passed cleanly.');
-

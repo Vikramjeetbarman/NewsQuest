@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { api, invalidateClientCache } from '../lib/api';
+import { api } from '../lib/api';
+import { getConfiguredApiBase, initLocalApp, syncWithServer } from '../lib/localApp';
 import type { Meta, PipelineStatus, SectionKey } from '../lib/types';
 
 export interface NewsEvent {
@@ -41,15 +42,38 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    void refreshMeta();
+    let cancelled = false;
+    (async () => {
+      await initLocalApp();
+      if (!cancelled) await refreshMeta();
+      try {
+        const res = await syncWithServer(false);
+        if (!cancelled && res.synced) {
+          setNewsVersion((v) => v + 1);
+          await refreshMeta();
+        }
+      } catch {
+        // Offline or server unavailable — seamlessly stay on cached/demo content
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [refreshMeta]);
 
   useEffect(() => {
     let es: EventSource | null = null;
     let timer: number | undefined;
     let closed = false;
-    const connect = () => {
-      es = new EventSource('/api/stream');
+
+    const connect = async () => {
+      await initLocalApp();
+      const base = getConfiguredApiBase();
+      if (closed || base === null) {
+        setConnected(false);
+        return;
+      }
+      es = new EventSource(`${base}/api/stream`);
       es.onopen = () => {
         setConnected(true);
         retry.current = 1000;
@@ -57,29 +81,30 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       es.onerror = () => {
         setConnected(false);
         es?.close();
-        if (!closed) timer = window.setTimeout(connect, (retry.current = Math.min(retry.current * 2, 30_000)));
+        if (!closed) timer = window.setTimeout(() => void connect(), (retry.current = Math.min(retry.current * 2, 30_000)));
       };
       es.addEventListener('status', (ev) => {
         try {
           setStatus(JSON.parse((ev as MessageEvent).data));
-        } catch {
-        }
+        } catch {}
       });
       es.addEventListener('news', (ev) => {
         try {
           const d = JSON.parse((ev as MessageEvent).data);
           setLastNews({ ...d, at: Date.now() });
           if (d.added > 0) {
-            invalidateClientCache('GET:/news');
-            invalidateClientCache('GET:/sections');
-            setNewsVersion((v) => v + 1);
-            void refreshMeta();
+            void syncWithServer(false)
+              .then(() => {
+                setNewsVersion((v) => v + 1);
+                return refreshMeta();
+              })
+              .catch(() => {});
           }
-        } catch {
-        }
+        } catch {}
       });
     };
-    connect();
+
+    void connect();
     return () => {
       closed = true;
       window.clearTimeout(timer);

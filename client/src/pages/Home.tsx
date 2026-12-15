@@ -107,7 +107,7 @@ export function HomePage() {
             <Typewriter text={user ? `${greeting()}, ${user.displayName.split(' ')[0]}` : 'Current affairs, gamified'} delay={500} />
           </motion.div>
           <h1 className="font-display text-[2.6rem] font-black leading-[0.98] text-white sm:text-7xl">
-            {['Read today.', 'Rank tomorrow.'].map((line, i) => (
+            {['Read today.', 'Master tomorrow.'].map((line, i) => (
               <motion.span
                 initial={{ y: '110%' }}
                 animate={{ y: 0 }}
@@ -194,7 +194,7 @@ export function HomePage() {
               <div className="flex-1">
                 <h2 className="font-display text-2xl font-bold text-white">Start your aspirant journey</h2>
                 <p className="mt-1 text-slate-400">
-                  Play instantly as a guest - your XP, streaks, achievements and saved questions are kept. Create an account any time to secure them.
+                  Play news quizzes right away, or create a local profile on your phone to save solved questions, XP, streaks, achievements, and your Vault.
                 </p>
               </div>
               <Link to="/login?mode=register" className="btn-primary">

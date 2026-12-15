@@ -5,7 +5,7 @@ import { Link, useLocation, useOutlet } from 'react-router-dom';
 import { useLive } from '../contexts/LiveContext';
 import { useToast } from '../contexts/ToastContext';
 import { AnimatedBackground } from './AnimatedBackground';
-import { Logo, Masthead, Navbar } from './Navbar';
+import { Logo, Masthead, MobileTabBar, Navbar } from './Navbar';
 import { Ticker } from './Ticker';
 
 function DemoBanner() {
@@ -15,14 +15,13 @@ function DemoBanner() {
     <div className="border-b-2 border-mauve bg-sage">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2 text-xs text-mauve sm:flex-nowrap sm:px-6">
         <span className="flex shrink-0 items-center gap-1.5 bg-mauve px-2 py-0.5 font-condensed text-[11px] font-semibold uppercase tracking-[0.16em] text-peach">
-          <Info className="h-3 w-3" /> Notice to readers
+          <Info className="h-3 w-3" /> Offline / Demo Archive
         </span>
         <span className="order-last w-full italic sm:order-none sm:w-auto">
-          Live feeds from PIB, Times of India & The Hindu are not reachable from this network, so you are reading the{' '}
-          <b className="not-italic">Demo Archive</b>. NewsQuest keeps retrying every {status?.intervalMinutes ?? 15} min and switches to live news automatically.
+          Reading from built-in <b className="not-italic">Demo Archive</b>. Connect a NewsQuest server URL or check network to sync live feeds.
         </span>
         <Link to="/sources" className="ml-auto shrink-0 border-2 border-mauve px-2 py-0.5 font-condensed text-[11px] font-semibold uppercase tracking-[0.16em] text-mauve transition hover:bg-mauve hover:text-peach">
-          Feed status
+          Sources
         </Link>
       </div>
     </div>
@@ -68,27 +67,35 @@ export function Layout() {
         initial={{ opacity: 0, y: 28 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.5, delay: 0.12, ease: [0.16, 1, 0.3, 1] }}
-        className="relative z-10 mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6 sm:py-10"
+        className="relative z-10 mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 sm:py-10"
       >
         <Suspense fallback={null}>{outlet}</Suspense>
       </motion.main>
       {!immersive && (
-        <footer className="relative z-10 mx-auto w-full max-w-7xl px-4 pb-8 sm:px-6">
+        <footer className="relative z-10 mx-auto w-full max-w-7xl px-4 pb-24 sm:px-6 lg:pb-8">
           <div className="border-t border-mauve" />
           <div className="mt-[3px] border-t-[3px] border-mauve" />
           <div className="grid items-center gap-5 pt-6 text-xs text-slate-500 md:grid-cols-[auto_1fr_auto]">
             <Logo />
             <p className="flex items-start justify-center gap-1.5 text-center italic md:px-6">
               <Sparkles className="-mt-0.5 h-3.5 w-3.5 shrink-0 text-mauve" />
-              Stories are summarised from releases of the Press Information Bureau (PIB), The Times of India, and The Hindu, with a link to each original. NewsQuest is an independent app and is not affiliated with or endorsed by any publication. Summaries and questions are generated automatically - verify before you rely on them.
+              Stories are summarised from releases of the Press Information Bureau (PIB), The Times of India, and The Hindu, with links to each original. NewsQuest is an independent educational app and is not affiliated with or endorsed by the Government of India or any publication.
             </p>
-            <p className="dateline text-center md:text-right">
-              Printed in your browser
-              <br />© {new Date().getFullYear()} NewsQuest
-            </p>
+            <div className="dateline flex flex-col items-center gap-1 text-center md:items-end md:text-right">
+              <div className="flex gap-3">
+                <Link to="/sources" className="underline hover:text-white">
+                  Sources
+                </Link>
+                <Link to="/privacy" className="underline hover:text-white">
+                  Privacy Policy
+                </Link>
+              </div>
+              <span>© {new Date().getFullYear()} NewsQuest</span>
+            </div>
           </div>
         </footer>
       )}
+      {!immersive && <MobileTabBar />}
     </div>
   );
 }

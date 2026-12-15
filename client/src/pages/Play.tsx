@@ -42,6 +42,7 @@ import { useToast } from '../contexts/ToastContext';
 import { api, ApiError } from '../lib/api';
 import { burst, celebrate } from '../lib/celebrate';
 import { cx, fmtDuration, LETTERS, pct } from '../lib/format';
+import { openInDefaultBrowser } from '../lib/native';
 import { PALETTE } from '../lib/sections';
 import { sfx } from '../lib/sound';
 import type {
@@ -54,11 +55,16 @@ import type {
 } from '../lib/types';
 
 function useSaver() {
+  const { user } = useAuth();
   const { toast, achievements } = useToast();
   const [saved, setSaved] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
   const save = useCallback(
     async (qid: string) => {
+      if (!user) {
+        toast('Sign in or create a free account to save questions to your Vault.', 'info');
+        return;
+      }
       if (saved.has(qid)) return;
       setBusy(qid);
       try {
@@ -72,7 +78,7 @@ function useSaver() {
         setBusy(null);
       }
     },
-    [saved, toast, achievements],
+    [user, saved, toast, achievements],
   );
   return { saved, busy, save };
 }
@@ -114,6 +120,7 @@ function LevelUpModal({ level, onClose }: { level: LevelInfo | null; onClose: ()
 }
 
 function Summary({ s, onAgain }: { s: QuizSummary; onAgain: () => void }) {
+  const { user } = useAuth();
   const { saved, busy, save } = useSaver();
   const [open, setOpen] = useState<string | null>(null);
   const { meta } = useLive();
@@ -205,6 +212,15 @@ function Summary({ s, onAgain }: { s: QuizSummary; onAgain: () => void }) {
         </div>
       </div>
 
+      {(s.anonymous || !user) && (
+        <div className="card mx-auto flex max-w-2xl flex-col items-center justify-between gap-3 border-mauve bg-peach p-4 text-sm font-medium text-mauve sm:flex-row">
+          <span>Preview run — solved questions and XP weren't saved. Create a local profile on this device to save progress, streaks, and your Vault.</span>
+          <Link to="/login?mode=register" className="btn-primary shrink-0 !py-2">
+            Create profile
+          </Link>
+        </div>
+      )}
+
       <div className="relative mt-8 flex flex-wrap justify-center gap-3">
         <button onClick={onAgain} className="btn-cta">
           <RotateCcw className="h-5 w-5" /> Play again
@@ -276,9 +292,13 @@ function Summary({ s, onAgain }: { s: QuizSummary; onAgain: () => void }) {
                               </Link>
                             )}
                             {link && (
-                              <a href={link} target="_blank" rel="noopener noreferrer" className="btn-ghost !py-1.5 text-xs">
+                              <button
+                                type="button"
+                                onClick={() => openInDefaultBrowser(link)}
+                                className="btn-ghost !py-1.5 text-xs"
+                              >
                                 Source <ExternalLink className="h-3.5 w-3.5" />
-                              </a>
+                              </button>
                             )}
                             <button onClick={() => save(q.id)} disabled={saved.has(q.id) || busy === q.id} className="btn-ghost ml-auto !py-1.5 text-xs">
                               {saved.has(q.id) ? <BookmarkCheck className="h-4 w-4 text-emerald-300" /> : <BookmarkPlus className="h-4 w-4" />}
@@ -586,7 +606,7 @@ export function PlayPage() {
           </AnimatePresence>
         </div>
         <div className="flex items-center gap-1 border-2 border-mauve bg-sage px-3 py-1 font-mono text-sm font-bold text-mauve">
-          <Coins className="h-4 w-4" /> {user?.coins ?? 0}
+          <Coins className="h-4 w-4" /> {user ? user.coins : view.coins}
         </div>
       </div>
 
@@ -708,9 +728,13 @@ export function PlayPage() {
                       Source: {sourceCredit(result.source.source) ? `${sourceCredit(result.source.source)} – ` : ''}
                       {result.source.headline}
                       {link && (
-                        <a href={link} target="_blank" rel="noopener noreferrer" className="ml-2 inline-flex items-center gap-1 text-violet-300 hover:underline">
+                        <button
+                          type="button"
+                          onClick={() => openInDefaultBrowser(link)}
+                          className="ml-2 inline-flex items-center gap-1 text-violet-300 hover:underline"
+                        >
                           open <ExternalLink className="h-3 w-3" />
-                        </a>
+                        </button>
                       )}
                     </div>
                   )}

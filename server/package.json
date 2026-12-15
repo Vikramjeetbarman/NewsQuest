@@ -9,11 +9,9 @@
     "start": "node --use-system-ca --disable-warning=ExperimentalWarning src/index.js"
   },
   "dependencies": {
-    "cookie-parser": "^1.4.7",
     "express": "^4.21.2",
     "fast-xml-parser": "^4.5.1",
-    "helmet": "^8.0.0",
-    "pg": "^8.23.1"
+    "helmet": "^8.0.0"
   },
   "engines": {
     "node": ">=22.15"

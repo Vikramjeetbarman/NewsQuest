@@ -17,23 +17,20 @@ const bool = (v, def) => (v == null || v === '' ? def : /^(1|true|yes|on)$/i.tes
 
 const isProd = env.NODE_ENV === 'production';
 
-if (env.DATABASE_SCHEMA && !/^[a-z_][a-z0-9_]{0,62}$/.test(env.DATABASE_SCHEMA))
-  throw new Error('DATABASE_SCHEMA must be a lowercase SQL identifier (letters, digits, underscores)');
-
 export const config = {
   port: num(env.PORT, 8787, 1, 65535),
   isProd,
-  db: {
-    url: env.DATABASE_URL || 'postgres://newsquest@localhost:5432/newsquest',
-    schema: env.DATABASE_SCHEMA || null,
-  },
   clientDist: path.resolve(SERVER_ROOT, '..', 'client', 'dist'),
   fetchIntervalMinutes: num(env.FETCH_INTERVAL_MINUTES, 15, 1, 1440),
   maxArticleAgeDays: num(env.MAX_ARTICLE_AGE_DAYS, 7, 1, 90),
+  maxLiveArticles: num(env.MAX_LIVE_ARTICLES, 250, 30, 1000),
   demoFallback: bool(env.DEMO_FALLBACK, true),
   timezone: env.APP_TIMEZONE || 'Asia/Kolkata',
   fullTextMode: ['off', 'ondemand', 'background'].includes(env.FULL_TEXT_MODE) ? env.FULL_TEXT_MODE : 'ondemand',
-  cookieSecure: bool(env.COOKIE_SECURE, isProd),
+  corsOrigins: (env.CORS_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
   ai: {
     apiKey: env.OPENAI_API_KEY || '',
     baseUrl: (env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, ''),

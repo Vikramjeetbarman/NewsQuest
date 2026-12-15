@@ -1,13 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import cookieParser from 'cookie-parser';
 import express from 'express';
 import helmet from 'helmet';
 import { config } from './config.js';
-import { authRouter } from './routes/auth.js';
 import { newsRouter } from './routes/news.js';
 import { quizRouter } from './routes/quiz.js';
-import { attachUser } from './services/auth.js';
 import { startScheduler } from './services/pipeline.js';
 
 const app = express();
@@ -22,18 +19,40 @@ app.use(
         imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
         styleSrc: ["'self'", "'unsafe-inline'"],
         fontSrc: ["'self'", 'data:'],
-        connectSrc: ["'self'"],
+        connectSrc: ["'self'", 'https:', 'http://localhost:*'],
         scriptSrc: ["'self'"],
         objectSrc: ["'none'"],
         frameAncestors: ["'none'"],
       },
     },
     crossOriginEmbedderPolicy: false,
+    crossOriginResourcePolicy: false,
   }),
 );
 
+const DEFAULT_CORS = new Set([
+  'https://localhost',
+  'http://localhost',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'capacitor://localhost',
+]);
+
+app.use('/api', (req, res, next) => {
+  const origin = req.get('origin');
+  if (origin && (DEFAULT_CORS.has(origin) || config.corsOrigins.includes(origin) || config.corsOrigins.includes('*'))) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  } else if (!origin || config.corsOrigins.includes('*')) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+  }
+  if (req.method === 'OPTIONS') return res.status(204).end();
+  next();
+});
+
 app.use(express.json({ limit: '100kb' }));
-app.use(cookieParser());
 
 app.use((req, res, next) => {
   const start = performance.now();
@@ -57,37 +76,59 @@ app.use((req, res, next) => {
   next();
 });
 
-app.use(attachUser);
-
 app.use('/api', (req, res, next) => {
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
-    const origin = req.get('origin');
-    if (origin) {
-      let host = null;
-      try {
-        host = new URL(origin).host;
-      } catch {
-        host = null;
-      }
-      if (host !== req.get('host')) return res.status(403).json({ error: 'Cross-origin request blocked' });
-    }
     const hasBody = Number(req.headers['content-length'] || 0) > 0 || Boolean(req.headers['transfer-encoding']);
     if (hasBody && !req.is('application/json')) return res.status(415).json({ error: 'Send JSON' });
   }
   next();
 });
 
-app.use('/api/auth', authRouter);
 app.use('/api', newsRouter);
 app.use('/api', quizRouter);
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
+
+const PRIVACY_HTML = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>NewsQuest Privacy Policy</title>
+  <style>
+    body{font-family:system-ui,-apple-system,sans-serif;max-width:740px;margin:40px auto;padding:0 20px;line-height:1.6;color:#111;background:#ECE8DE}
+    h1,h2{margin-top:1.5em}
+    .box{background:#fff;border:2px solid #111;padding:24px;border-radius:12px}
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h1>NewsQuest Privacy Policy</h1>
+    <p><strong>Effective Date:</strong> December 15, 2026</p>
+    <p>NewsQuest is an independent current-affairs reading and exam-practice application. NewsQuest is not affiliated with or endorsed by the Government of India, Press Information Bureau (PIB), The Times of India, or The Hindu.</p>
+    <h2>1. Data Stored on Your Device</h2>
+    <p>Your local user profiles, solved question history, Vault saved questions, notes, XP, streaks, coins, and achievements are stored strictly on your own device in local app storage (SQLite / IndexedDB). You can export a backup file or delete any local profile at any time inside the app.</p>
+    <h2>2. News &amp; Question Sync</h2>
+    <p>When online, the app connects to the NewsQuest API server to fetch public news summaries and generated practice questions. No personal account credentials, Vault notes, or quiz answers are uploaded to the server.</p>
+    <h2>3. External Links</h2>
+    <p>Original news links open in your device's default web browser and are governed by the respective publisher's privacy policy.</p>
+    <h2>4. Third-Party Sharing</h2>
+    <p>NewsQuest does not sell personal data or include third-party advertising trackers.</p>
+    <h2>5. Contact</h2>
+    <p>For support or privacy inquiries, contact: <a href="mailto:zeonvikram@gmail.com">zeonvikram@gmail.com</a></p>
+  </div>
+</body>
+</html>`;
+
+app.get('/privacy', (_req, res) => {
+  res.type('html').send(PRIVACY_HTML);
+});
 
 if (fs.existsSync(path.join(config.clientDist, 'index.html'))) {
   app.use(express.static(config.clientDist, { maxAge: '1h', index: false }));
   app.get('*', (_req, res) => res.sendFile(path.join(config.clientDist, 'index.html')));
 } else {
   app.get('/', (_req, res) =>
-    res.type('text').send("NewsQuest API is running. Start the web app with \"npm run dev\" (http://localhost:5173) or build it with \"npm run build\"."),
+    res.type('text').send('NewsQuest API is running (stateless news & quiz bundle service). Privacy policy: /privacy'),
   );
 }
 
@@ -100,5 +141,5 @@ app.use((err, _req, res, _next) => {
 
 app.listen(config.port, () => {
   console.log(`NewsQuest API listening on http://localhost:${config.port}`);
-  startScheduler().catch((err) => console.error('[scheduler] failed to start:', err));
+  startScheduler();
 });

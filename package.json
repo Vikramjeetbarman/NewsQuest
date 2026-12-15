@@ -2,7 +2,7 @@
   "name": "newsquest",
   "version": "1.0.0",
   "private": true,
-  "description": "NewsQuest - daily releases from PIB (Government of India), Times of India and The Hindu, summarised section-wise and turned into gamified MCQs for competitive exam prep.",
+  "description": "NewsQuest - daily releases from PIB (Government of India), Times of India and The Hindu, summarised section-wise and turned into exam-ready MCQs for competitive exam prep.",
   "workspaces": [
     "server",
     "client"
@@ -12,8 +12,11 @@
     "build": "npm run build -w client",
     "start": "npm start -w server",
     "typecheck": "npm run typecheck -w client",
+    "cap:sync": "npm run build && cd client && npx cap sync android",
+    "android:apk": "npm run cap:sync && cd client/android && JAVA_HOME='/Applications/Android Studio.app/Contents/jbr/Contents/Home' ./gradlew assembleDebug",
+    "android:aab": "npm run cap:sync && cd client/android && JAVA_HOME='/Applications/Android Studio.app/Contents/jbr/Contents/Home' ./gradlew bundleRelease",
     "selftest": "node --use-system-ca --disable-warning=ExperimentalWarning testing/selftest.mjs",
-    "test:api": "node testing/api/api-checks.mjs && node testing/api/auth-e2e.mjs"
+    "test:api": "node testing/api/api-checks.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.1.0"

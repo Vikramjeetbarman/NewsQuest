@@ -5,18 +5,22 @@ import {
   Bookmark,
   Coins,
   Crown,
+  Download,
   Flame,
   Gamepad2,
   LogIn,
-  Medal,
   Pencil,
+  Radio,
   ShieldCheck,
   Target,
+  Trash2,
   TrendingUp,
+  Upload,
   UserRound,
+  Users,
   Zap,
 } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AchievementCard } from '../components/AchievementBadge';
 import { BarList, Heatmap, RadarChart } from '../components/charts';
@@ -46,12 +50,15 @@ import {
 import type { Profile } from '../lib/types';
 
 export function ProfilePage() {
-  const { user, loading: authLoading, setUser, ensureUser } = useAuth();
+  const { user, loading: authLoading, setUser, deleteAccount, importBackup } = useAuth();
   const { meta } = useLive();
   const { toast } = useToast();
   const nav = useNavigate();
+  const fileRef = useRef<HTMLInputElement>(null);
+
   const [p, setP] = useState<Profile | null>(null);
   const [pickAvatar, setPickAvatar] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -66,30 +73,32 @@ export function ProfilePage() {
     return () => ac.abort();
   }, [user?.id, user?.xp]);
 
+  const onImport = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBusy(true);
+    try {
+      await importBackup(await file.text());
+      toast('Account backup restored!', 'success');
+    } catch (err) {
+      toast((err as Error).message, 'error');
+    } finally {
+      setBusy(false);
+      e.target.value = '';
+    }
+  };
+
   if (!authLoading && !user)
     return (
-      <EmptyState icon={<UserRound className="h-6 w-6" />} title="No profile yet">
-        Sign in to see your progress, saved questions, streak, achievements and rank – or try the demo as a guest, no sign-up needed.
+      <EmptyState icon={<UserRound className="h-6 w-6" />} title="Create a local profile">
+        You can read news and play quizzes anytime. Create a local profile on this device to save your solved questions, XP, streaks, achievements, and Vault.
         <div className="mt-6 flex flex-wrap justify-center gap-3">
           <Link to="/login" className="btn-primary">
-            <LogIn className="h-4 w-4" /> Sign in
+            <LogIn className="h-4 w-4" /> Sign in / Switch
           </Link>
-          <button
-            onClick={async () => {
-              setBusy(true);
-              try {
-                await ensureUser();
-              } catch (e) {
-                toast((e as Error).message, 'error');
-              } finally {
-                setBusy(false);
-              }
-            }}
-            disabled={busy}
-            className="btn-ghost"
-          >
-            {busy ? <Spinner className="h-4 w-4" /> : <UserRound className="h-4 w-4" />} Try as a guest
-          </button>
+          <Link to="/login?mode=register" className="btn-ghost">
+            Create profile
+          </Link>
         </div>
       </EmptyState>
     );
@@ -110,6 +119,7 @@ export function ProfilePage() {
   const unlocked = p.achievements.filter((a) => a.unlockedAt).length;
 
   const update = async (patch: { displayName?: string; avatar?: string }) => {
+    setBusy(true);
     try {
       const r = await api.updateProfile(patch);
       setUser(r.user);
@@ -140,7 +150,7 @@ export function ProfilePage() {
 
   const tiles = [
     { icon: Gamepad2, label: 'Quizzes', value: u.stats.quizzes, color: 'text-violet-300' },
-    { icon: Target, label: 'Answered', value: u.stats.answered, color: 'text-sky-300' },
+    { icon: Target, label: 'Solved', value: u.stats.answered, color: 'text-sky-300' },
     { icon: Flame, label: 'Best streak', value: u.bestStreak, color: 'text-orange-300', suffix: 'd' },
     { icon: Zap, label: 'Max combo', value: u.stats.maxCombo, color: 'text-amber-300', prefix: '⚡' },
     { icon: Crown, label: 'Perfect runs', value: u.stats.perfects, color: 'text-fuchsia-300' },
@@ -153,80 +163,73 @@ export function ProfilePage() {
     <div className="space-y-8">
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="card relative overflow-hidden p-6 sm:p-8">
         <div className="relative flex flex-col items-center gap-6 md:flex-row md:items-center">
-          <button onClick={() => setPickAvatar(true)} className="group relative" aria-label="Change avatar">
-            <ProgressRing value={u.level.progress} size={132} stroke={8}>
-              <motion.span whileHover={{ scale: 1.1, rotate: 8 }} className="text-6xl">
-                {u.avatar}
-              </motion.span>
-            </ProgressRing>
-          </button>
-          <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap bg-mauve px-3 py-0.5 font-condensed text-xs font-semibold uppercase tracking-[0.16em] text-peach">
-            Lvl {u.level.level}
-          </span>
-        </div>
-        <div className="flex-1 text-center md:text-left">
-          {editing ? (
-            <form onSubmit={submitName} className="flex max-w-sm gap-2">
-              <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={32} autoFocus aria-label="Display name" />
-              <button className="btn-primary py-2" disabled={busy || !name.trim()}>
-                Save
-              </button>
-              <button type="button" className="btn-ghost py-2" onClick={() => setEditing(false)}>
-                Cancel
-              </button>
-            </form>
-          ) : (
-            <h1 className="flex items-center justify-center gap-2 font-display text-4xl font-black text-white md:justify-start">
-              {u.displayName}
-              <button
-                onClick={() => {
-                  setName(u.displayName);
-                  setEditing(true);
-                }}
-                className="text-slate-500 transition hover:text-white"
-                aria-label="Edit display name"
-              >
-                <Pencil className="h-4 w-4" />
-              </button>
-            </h1>
-          )}
-          <div className="mt-1 text-sm text-slate-400">
-            <span className="rounded-md border-2 border-mauve bg-bronze px-1.5 font-bold text-mauve">{u.level.title}</span> • @{u.username} • joined {timeAgo(u.createdAt)}
-            {u.isGuest && <span className="chip ml-2 !bg-peach !py-0.5 !text-[11px]">Guest</span>}
+          <div className="relative">
+            <button onClick={() => setPickAvatar(true)} className="group relative" aria-label="Change avatar">
+              <ProgressRing value={u.level.progress} size={132} stroke={8}>
+                <motion.span whileHover={{ scale: 1.1, rotate: 8 }} className="text-6xl">
+                  {u.avatar}
+                </motion.span>
+              </ProgressRing>
+            </button>
+            <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap bg-mauve px-3 py-0.5 font-condensed text-xs font-semibold uppercase tracking-[0.16em] text-peach">
+              Lvl {u.level.level}
+            </span>
           </div>
-          <div className="mt-4 max-w-md">
-            <div className="mb-1 flex justify-between text-xs text-slate-400">
-              <span>{u.xp.toLocaleString('en-IN')} XP total</span>
-              <span>
-                {u.level.xpIntoLevel}/{u.level.xpForNext} to level {u.level.level + 1}
-              </span>
-            </div>
-            <XPBar progress={u.level.progress} />
-          </div>
-        </div>
 
-        <div className="grid grid-cols-3 gap-3 text-center">
-          {[
-            { icon: Medal, label: u.isGuest ? 'Would rank' : 'Rank', value: `#${p.rank}`, tone: 'bg-bronze text-mauve' },
-            { icon: Flame, label: 'Streak', value: `${u.streak}d`, tone: 'bg-mauve text-peach' },
-            { icon: Coins, label: 'Coins', value: u.coins, tone: 'bg-peach text-mauve' },
-          ].map((x) => (
-            <div key={x.label} className={cx('rounded-2xl border-2 border-mauve px-4 py-3 shadow-hard-sm', x.tone)}>
-              <x.icon className="mx-auto h-5 w-5" />
-              <div className="mt-1 font-display text-2xl font-black">{x.value}</div>
-              <div className="font-condensed text-[11px] font-semibold uppercase tracking-wider">{x.label}</div>
+          <div className="flex-1 text-center md:text-left">
+            {editing ? (
+              <form onSubmit={submitName} className="flex max-w-sm gap-2">
+                <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={32} autoFocus aria-label="Display name" />
+                <button className="btn-primary py-2" disabled={busy || !name.trim()}>
+                  Save
+                </button>
+                <button type="button" className="btn-ghost py-2" onClick={() => setEditing(false)}>
+                  Cancel
+                </button>
+              </form>
+            ) : (
+              <h1 className="flex items-center justify-center gap-2 font-display text-4xl font-black text-white md:justify-start">
+                {u.displayName}
+                <button
+                  onClick={() => {
+                    setName(u.displayName);
+                    setEditing(true);
+                  }}
+                  className="text-slate-500 transition hover:text-white"
+                  aria-label="Edit display name"
+                >
+                  <Pencil className="h-4 w-4" />
+                </button>
+              </h1>
+            )}
+            <div className="mt-1 text-sm text-slate-400">
+              <span className="rounded-md border-2 border-mauve bg-bronze px-1.5 font-bold text-mauve">{u.level.title}</span> • @{u.username} • joined {timeAgo(u.createdAt)}
             </div>
-          ))}
-        </div>
-
-        {u.isGuest && (
-          <div className="relative mt-6 flex flex-col items-center justify-between gap-3 rounded-2xl border-2 border-mauve bg-peach p-4 text-sm font-medium text-mauve sm:flex-row">
-            <span>You're playing as a guest. Create an account to keep your XP, streak and vault safe and to appear on the leaderboard – progress carries over.</span>
-            <Link to="/login?mode=register" className="btn-primary shrink-0 !py-2">
-              Claim my profile
-            </Link>
+            <div className="mt-4 max-w-md">
+              <div className="mb-1 flex justify-between text-xs text-slate-400">
+                <span>{u.xp.toLocaleString('en-IN')} XP total</span>
+                <span>
+                  {u.level.xpIntoLevel}/{u.level.xpForNext} to level {u.level.level + 1}
+                </span>
+              </div>
+              <XPBar progress={u.level.progress} />
+            </div>
           </div>
-        )}
+
+          <div className="grid grid-cols-3 gap-3 text-center">
+            {[
+              { icon: Award, label: 'Level', value: `${u.level.level}`, tone: 'bg-bronze text-mauve' },
+              { icon: Flame, label: 'Streak', value: `${u.streak}d`, tone: 'bg-mauve text-peach' },
+              { icon: Coins, label: 'Coins', value: u.coins, tone: 'bg-peach text-mauve' },
+            ].map((x) => (
+              <div key={x.label} className={cx('rounded-2xl border-2 border-mauve px-4 py-3 shadow-hard-sm', x.tone)}>
+                <x.icon className="mx-auto h-5 w-5" />
+                <div className="mt-1 font-display text-2xl font-black">{x.value}</div>
+                <div className="font-condensed text-[11px] font-semibold uppercase tracking-wider">{x.label}</div>
+              </div>
+            ))}
+          </div>
+        </div>
       </motion.div>
 
       <motion.div
@@ -255,7 +258,7 @@ export function ProfilePage() {
         </div>
         {!u.activeToday && (
           <button onClick={() => nav('/arena?mode=daily')} className="btn-cta shrink-0">
-            <Flame className="-h-4 w-4" /> Play today
+            <Flame className="h-4 w-4" /> Play today
           </button>
         )}
       </motion.div>
@@ -419,6 +422,47 @@ export function ProfilePage() {
         )}
       </div>
 
+      <div className="card space-y-4 p-6">
+        <h2 className="font-display text-xl font-bold text-white">Device storage, backup & settings</h2>
+        <p className="text-sm text-slate-400">
+          Your solved questions, XP, and starred Vault live on this phone. Export a JSON backup anytime to move your profile to a new phone.
+        </p>
+        <input ref={fileRef} type="file" accept=".json,application/json" className="hidden" onChange={onImport} />
+        <div className="flex flex-wrap gap-2.5">
+          <button
+            onClick={async () => {
+              try {
+                await api.exportBackup();
+                toast('Backup exported!', 'success');
+              } catch (e) {
+                toast((e as Error).message, 'error');
+              }
+            }}
+            className="btn-primary text-xs"
+          >
+            <Download className="h-4 w-4" /> Export backup (.json)
+          </button>
+          <button onClick={() => fileRef.current?.click()} disabled={busy} className="btn-ghost text-xs">
+            <Upload className="h-4 w-4" /> Import backup
+          </button>
+          <Link to="/login" className="btn-ghost text-xs">
+            <Users className="h-4 w-4" /> Switch account
+          </Link>
+          <Link to="/sources" className="btn-ghost text-xs">
+            <Radio className="h-4 w-4" /> News server
+          </Link>
+          <Link to="/privacy" className="btn-ghost text-xs">
+            <ShieldCheck className="h-4 w-4" /> Privacy Policy
+          </Link>
+          <button
+            onClick={() => setConfirmDelete(true)}
+            className="btn-ghost ml-auto text-xs hover:!bg-danger hover:!text-black"
+          >
+            <Trash2 className="h-4 w-4" /> Delete profile
+          </button>
+        </div>
+      </div>
+
       <Modal open={pickAvatar} onClose={() => setPickAvatar(false)}>
         <h2 className="mb-4 font-display text-xl font-bold text-white">Pick your avatar</h2>
         <div className="grid grid-cols-4 gap-3 sm:grid-cols-8">
@@ -433,7 +477,7 @@ export function ProfilePage() {
               }}
               className={cx(
                 'grid aspect-square place-items-center rounded-2xl border-2 text-3xl transition',
-                a === u.avatar ? 'border-mauve bg-bronze shadow-hard-sm' : 'border-mauve/20 bg-ink-900 hover:border-mauve'
+                a === u.avatar ? 'border-mauve bg-bronze shadow-hard-sm' : 'border-mauve/20 bg-ink-900 hover:border-mauve',
               )}
             >
               {a}
@@ -441,6 +485,29 @@ export function ProfilePage() {
           ))}
         </div>
         {busy && <Spinner className="mx-auto mt-4 h-5 w-5" />}
+      </Modal>
+
+      <Modal open={confirmDelete} onClose={() => setConfirmDelete(false)}>
+        <h2 className="font-display text-xl font-bold text-white">Delete @{u.username}?</h2>
+        <p className="mt-2 text-sm text-slate-400">
+          This permanently removes this local profile, its solved-question history, and its Vault from this device. Export a backup first if you might want it later.
+        </p>
+        <div className="mt-6 flex justify-end gap-2">
+          <button onClick={() => setConfirmDelete(false)} className="btn-ghost">
+            Cancel
+          </button>
+          <button
+            onClick={async () => {
+              setConfirmDelete(false);
+              await deleteAccount(u.id);
+              toast('Profile deleted from device', 'info');
+              nav('/login');
+            }}
+            className="btn-primary !bg-danger !text-black"
+          >
+            Delete permanently
+          </button>
+        </div>
       </Modal>
     </div>
   );
