@@ -6,11 +6,14 @@ import {
   BrainCircuit,
   CheckCircle2,
   Clock,
+  Download,
   ExternalLink,
   Lightbulb,
   Sparkles,
+  Square,
   Swords,
   Tags,
+  Volume2,
   Waves,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
@@ -22,9 +25,11 @@ import { useAuth } from '../contexts/AuthContext';
 import { useLive } from '../contexts/LiveContext';
 import { useToast } from '../contexts/ToastContext';
 import { api } from '../lib/api';
+import { buildArticlePdfBase64 } from '../lib/briefExport';
 import { cx, fmtDate, timeAgo } from '../lib/format';
-import { openInDefaultBrowser } from '../lib/native';
+import { exportBinaryFile, openInDefaultBrowser } from '../lib/native';
 import { DIFFICULTY_STYLE, SECTION_STYLE } from '../lib/sections';
+import { isSpeechSupported, speakLines, stopSpeaking } from '../lib/speech';
 import type { ArticleResponse, Difficulty } from '../lib/types';
 import { useStartQuiz } from '../lib/useStartQuiz';
 
@@ -50,8 +55,15 @@ export function ArticlePage() {
   const { start, starting } = useStartQuiz();
   const [data, setData] = useState<ArticleResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<'deep' | 'ai' | null>(null);
+  const [busy, setBusy] = useState<'deep' | 'ai' | 'pdf' | null>(null);
+  const [speaking, setSpeaking] = useState(false);
   const [imgBroken, setImgBroken] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      void stopSpeaking();
+    };
+  }, [id]);
   const { scrollYProgress } = useScroll();
   const progress = useSpring(scrollYProgress, { stiffness: 120, damping: 24 });
 
@@ -149,6 +161,29 @@ export function ArticlePage() {
       const r = await api.aiEnhance(id);
       toast(`AI added ${r.added} new questions.`, 'success');
       await load();
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const toggleSpeak = async () => {
+    if (speaking) {
+      await stopSpeaking();
+      setSpeaking(false);
+      return;
+    }
+    setSpeaking(true);
+    await speakLines([a.title, a.summary?.tldr || '', ...(a.summary?.points || [])], 1.0, () => setSpeaking(false));
+  };
+
+  const downloadPdf = async () => {
+    setBusy('pdf');
+    try {
+      const b64 = buildArticlePdfBase64(a, data.questions.total);
+      await exportBinaryFile(`newsquest-article-${a.id.slice(0, 8)}.pdf`, b64, 'application/pdf');
+      toast('Article PDF ready!', 'success');
     } catch (e) {
       toast((e as Error).message, 'error');
     } finally {
@@ -260,8 +295,8 @@ export function ArticlePage() {
             </p>
           )}
 
-          {link && (
-            <div className="mt-6 flex flex-wrap gap-2 border-t-2 border-mauve/15 pt-5">
+          <div className="mt-6 flex flex-wrap gap-2 border-t-2 border-mauve/15 pt-5">
+            {link && (
               <button
                 type="button"
                 onClick={() => openInDefaultBrowser(link)}
@@ -269,20 +304,39 @@ export function ArticlePage() {
               >
                 Read full story in browser <ExternalLink className="h-4 w-4" />
               </button>
-            </div>
-          )}
-
-          {data.canDeepRead && (
-            <button onClick={doDeep} disabled={busy !== null} className="btn-ghost" title="Fetch the full article text to improve the summary and questions">
-              {busy === 'deep' ? <Spinner className="h-4 w-4" /> : <Waves className="h-4 w-4" />} Deep read
+            )}
+            {isSpeechSupported() && (
+              <button
+                type="button"
+                onClick={toggleSpeak}
+                className={cx('btn-ghost', speaking && '!bg-mauve !text-peach')}
+              >
+                {speaking ? <Square className="h-4 w-4 fill-current" /> : <Volume2 className="h-4 w-4" />}
+                {speaking ? 'Stop audio' : 'Listen'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={downloadPdf}
+              disabled={busy !== null}
+              className="btn-ghost"
+              title="Download study capsule as printable PDF"
+            >
+              {busy === 'pdf' ? <Spinner className="h-4 w-4" /> : <Download className="h-4 w-4" />} Save PDF
             </button>
-          )}
 
-          {data.canAi && (
-            <button onClick={doAI} disabled={busy !== null} className="btn-ghost" title="Free AI insights, Wikipedia Static-GK background & bonus exam MCQs">
-              {busy === 'ai' ? <Spinner className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />} AI insights &amp; MCQs (Free)
-            </button>
-          )}
+            {data.canDeepRead && (
+              <button onClick={doDeep} disabled={busy !== null} className="btn-ghost" title="Fetch the full article text to improve the summary and questions">
+                {busy === 'deep' ? <Spinner className="h-4 w-4" /> : <Waves className="h-4 w-4" />} Deep read
+              </button>
+            )}
+
+            {data.canAi && (
+              <button onClick={doAI} disabled={busy !== null} className="btn-ghost" title="Free AI insights, Wikipedia Static-GK background & bonus exam MCQs">
+                {busy === 'ai' ? <Spinner className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />} AI insights &amp; MCQs (Free)
+              </button>
+            )}
+          </div>
         </div>
 
         <aside className="space-y-6">

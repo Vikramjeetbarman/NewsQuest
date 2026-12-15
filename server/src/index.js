@@ -106,7 +106,7 @@ const PRIVACY_HTML = `<!doctype html>
     <p><strong>Effective Date:</strong> December 15, 2026</p>
     <p>NewsQuest is an independent current-affairs reading and exam-practice application. NewsQuest is not affiliated with or endorsed by the Government of India, Press Information Bureau (PIB), The Times of India, or The Hindu.</p>
     <h2>1. Data Stored on Your Device</h2>
-    <p>Your local user profiles, solved question history, Vault saved questions, notes, XP, streaks, coins, and achievements are stored strictly on your own device in local app storage (SQLite / IndexedDB). You can export a backup file or delete any local profile at any time inside the app.</p>
+    <p>Your local user profiles, solved question history, Vault saved questions, notes, study reminder settings, XP, streaks, coins, and achievements are stored strictly on your own device in local app storage (SQLite / IndexedDB). Exporting PDFs or backup files happens locally on your device only when initiated by you.</p>
     <h2>2. News &amp; Question Sync</h2>
     <p>When online, the app connects to the NewsQuest API server to fetch public news summaries and generated practice questions. No personal account credentials, Vault notes, or quiz answers are uploaded to the server.</p>
     <h2>3. External Links</h2>

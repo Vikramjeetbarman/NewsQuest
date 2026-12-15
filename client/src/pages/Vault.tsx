@@ -14,7 +14,7 @@ import { DIFFICULTY_STYLE, PALETTE, SECTION_ORDER } from '../lib/sections';
 import type { Difficulty, SectionKey, VaultItem } from '../lib/types';
 import { useStartQuiz } from '../lib/useStartQuiz';
 
-type Filters = { section?: SectionKey; difficulty?: Difficulty; type?: string; mastered?: '0' | '1' };
+type Filters = { section?: SectionKey; difficulty?: Difficulty; type?: string; mastered?: '0' | '1' | 'due' };
 
 function Item({ it, index, onChange, onRemove }: { it: VaultItem; index: number; onChange: (it: VaultItem) => void; onRemove: () => void }) {
   const { toast, achievements } = useToast();
@@ -151,8 +151,9 @@ export function VaultPage() {
   const { meta } = useLive();
   const { start, starting } = useStartQuiz();
   const [filters, setFilters] = useState<Filters>({});
-  const [data, setData] = useState<{ items: VaultItem[]; total: number; mastered: number } | null>(null);
+  const [data, setData] = useState<{ items: VaultItem[]; total: number; mastered: number; due?: number } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [autoSaveWrong, setAutoSaveWrong] = useState(() => api.autoSaveWrong());
 
   useEffect(() => {
     if (!user) return;
@@ -172,6 +173,12 @@ export function VaultPage() {
   }, [user?.id, filters]);
 
   const practiceIds = useMemo(() => (data?.items ?? []).filter((i) => i.question && !i.mastered).map((i) => i.questionId), [data]);
+  const dueIds = useMemo(() => {
+    const now = Date.now();
+    return (data?.items ?? [])
+      .filter((i) => i.question && !i.mastered && (i.nextReviewAt ?? i.savedAt) <= now)
+      .map((i) => i.questionId);
+  }, [data]);
   const set = (k: keyof Filters, v: string) => setFilters((f) => ({ ...f, [k]: v || undefined }));
 
   if (!authLoading && !user) {
@@ -212,6 +219,9 @@ export function VaultPage() {
         }
         actions={
           <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => void api.exportVault('pdf')} className="btn-primary text-sm">
+              <Download className="h-4 w-4" /> PDF
+            </button>
             <button type="button" onClick={() => void api.exportVault('csv')} className="btn-ghost text-sm">
               <Download className="h-4 w-4" /> CSV
             </button>
@@ -234,14 +244,27 @@ export function VaultPage() {
             </div>
           </motion.div>
           <button
-            disabled={!practiceIds.length || starting}
-            onClick={() => start({ mode: 'practice', questionIds: practiceIds.slice(0, 30) })}
+            disabled={!(dueIds.length || practiceIds.length) || starting}
+            onClick={() => start({ mode: 'practice', questionIds: (dueIds.length ? dueIds : practiceIds).slice(0, 30) })}
             className="btn-cta mt-6 w-full !px-4 !text-sm !tracking-[0.12em]"
           >
             {starting ? <Spinner className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-            Practise ({Math.min(practiceIds.length, 30)}) unmastered
+            {dueIds.length ? `Review (${Math.min(dueIds.length, 30)}) due now` : `Practise (${Math.min(practiceIds.length, 30)}) unmastered`}
           </button>
-          <p className="mt-2 text-[11px] text-slate-500">Uses the filters below.</p>
+          <p className="mt-2 text-[11px] text-slate-500">Spaced intervals (1d → 3d → 7d) + your filters below.</p>
+          <button
+            type="button"
+            onClick={async () => {
+              const next = await api.setAutoSaveWrong(!autoSaveWrong);
+              setAutoSaveWrong(next);
+            }}
+            className={cx(
+              'mt-3 w-full rounded-xl border-2 px-3 py-2 text-xs font-bold transition',
+              autoSaveWrong ? 'border-mauve bg-bronze/30 text-white' : 'border-mauve/30 text-slate-400',
+            )}
+          >
+            Auto-save quiz mistakes: {autoSaveWrong ? 'ON' : 'OFF'}
+          </button>
 
           <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }} className="card space-y-4 p-5">
             <div className="flex items-center gap-2 text-sm font-semibold text-white">
@@ -288,9 +311,10 @@ export function VaultPage() {
             </div>
             <div>
               <span className="label mb-1 block">Status</span>
-              <div className="grid grid-cols-3 gap-1 rounded-xl border-2 border-mauve bg-ink-900 p-1 text-xs">
+              <div className="grid grid-cols-2 gap-1 rounded-xl border-2 border-mauve bg-ink-900 p-1 text-xs">
                 {(
                   [
+                    ['due', `Due (${data?.due ?? 0})`],
                     ['', 'All'],
                     ['0', 'Learning'],
                     ['1', 'Mastered'],

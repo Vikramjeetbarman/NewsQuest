@@ -20,7 +20,7 @@ export function PrivacyPage() {
         <section className="space-y-1.5">
           <h2 className="font-display text-lg font-bold text-white">1. Data Stored on Your Phone</h2>
           <p>
-            All personal data—including local user profiles, solved question history, Vault starred questions, revision notes, XP, streaks, coins, and achievements—is stored strictly inside your device’s local storage (SQLite on Android, IndexedDB on web). NewsQuest does not upload your personal quiz progress or profiles to any cloud database.
+            All personal data—including local user profiles, solved question history, Vault starred questions, revision notes, study reminder preferences, XP, streaks, coins, and achievements—is stored strictly inside your device’s local storage (SQLite on Android, IndexedDB on web). NewsQuest does not upload your personal quiz progress or profiles to any cloud database. Exporting PDFs or study notes creates files locally on your device only when you tap Download or Share.
           </p>
         </section>
 

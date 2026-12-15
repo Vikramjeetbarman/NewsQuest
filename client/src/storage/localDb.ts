@@ -58,6 +58,7 @@ export interface LocalVaultRow {
   attempts: number;
   correct: number;
   savedAt: number;
+  nextReviewAt?: number;
 }
 
 export interface LocalAchievementRow {
@@ -148,9 +149,10 @@ CREATE TABLE IF NOT EXISTS vault (
   type        TEXT NOT NULL,
   note        TEXT NOT NULL DEFAULT '',
   mastered    INTEGER NOT NULL DEFAULT 0,
-  attempts    INTEGER NOT NULL DEFAULT 0,
-  correct     INTEGER NOT NULL DEFAULT 0,
-  saved_at    INTEGER NOT NULL,
+  attempts     INTEGER NOT NULL DEFAULT 0,
+  correct      INTEGER NOT NULL DEFAULT 0,
+  saved_at     INTEGER NOT NULL,
+  next_review_at INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (user_id, question_id)
 );
 CREATE INDEX IF NOT EXISTS idx_vault_user ON vault(user_id, saved_at DESC);
@@ -208,6 +210,9 @@ async function openNativeDb(): Promise<SQLiteDBConnection> {
     : await sqliteConn.createConnection('newsquest', false, 'no-encryption', 1, false);
   await db.open();
   await db.execute(SQL_SCHEMA);
+  try {
+    await db.execute('ALTER TABLE vault ADD COLUMN next_review_at INTEGER NOT NULL DEFAULT 0;');
+  } catch {}
   nativeDb = db;
   return db;
 }
@@ -533,25 +538,30 @@ export async function getVaultRows(userId: string): Promise<LocalVaultRow[]> {
       attempts: Number(r.attempts || 0),
       correct: Number(r.correct || 0),
       savedAt: Number(r.saved_at),
+      nextReviewAt: Number(r.next_review_at || r.saved_at || 0),
     }));
   }
-  return (await idbAll<LocalVaultRow>('vault')).filter((r) => r.userId === userId).sort((a, b) => b.savedAt - a.savedAt);
+  return (await idbAll<LocalVaultRow>('vault'))
+    .filter((r) => r.userId === userId)
+    .map((r) => ({ ...r, nextReviewAt: r.nextReviewAt ?? r.savedAt }))
+    .sort((a, b) => b.savedAt - a.savedAt);
 }
 
 export async function upsertVaultRow(v: LocalVaultRow): Promise<void> {
+  const nextReviewAt = v.nextReviewAt ?? v.savedAt;
   await ensureLocalDb();
   if (isNative()) {
     const db = await openNativeDb();
     await db.run(
-      `INSERT INTO vault (user_id, question_id, snapshot, section, difficulty, type, note, mastered, attempts, correct, saved_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO vault (user_id, question_id, snapshot, section, difficulty, type, note, mastered, attempts, correct, saved_at, next_review_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(user_id, question_id) DO UPDATE SET
-         note=excluded.note, mastered=excluded.mastered, attempts=excluded.attempts, correct=excluded.correct`,
-      [v.userId, v.questionId, v.snapshot, v.section, v.difficulty, v.type, v.note, v.mastered, v.attempts, v.correct, v.savedAt],
+         note=excluded.note, mastered=excluded.mastered, attempts=excluded.attempts, correct=excluded.correct, next_review_at=excluded.next_review_at`,
+      [v.userId, v.questionId, v.snapshot, v.section, v.difficulty, v.type, v.note, v.mastered, v.attempts, v.correct, v.savedAt, nextReviewAt],
     );
     return;
   }
-  await idbPut('vault', { ...v, _pk: `${v.userId}:${v.questionId}` });
+  await idbPut('vault', { ...v, nextReviewAt, _pk: `${v.userId}:${v.questionId}` });
 }
 
 export async function deleteVaultRow(userId: string, questionId: string): Promise<void> {

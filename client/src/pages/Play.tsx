@@ -80,7 +80,10 @@ function useSaver() {
     },
     [user, saved, toast, achievements],
   );
-  return { saved, busy, save };
+  const markSaved = useCallback((qid: string) => {
+    setSaved((s) => (s.has(qid) ? s : new Set(s).add(qid)));
+  }, []);
+  return { saved, busy, save, markSaved };
 }
 
 const safeLink = (u: string | null | undefined) => (u && /^https:\/\//i.test(u) ? u : null);
@@ -174,6 +177,33 @@ function Summary({ s, onAgain }: { s: QuizSummary; onAgain: () => void }) {
           </div>
         </ProgressRing>
       </div>
+
+      {s.mode === 'mock' && typeof s.netScore === 'number' && (
+        <div className="card border-2 border-mauve bg-sage/90 p-5 text-left text-mauve">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <span className="font-display text-lg font-black">Mock Score Breakdown</span>
+            <span className="chip !bg-mauve !text-peach">Net: {s.netScore} / {s.maxScore}</span>
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-xl border border-mauve/30 bg-ink-950/90 px-3 py-2 text-white">
+              <div className="text-[10px] uppercase tracking-wider text-slate-400">Net Score</div>
+              <div className="font-display text-xl font-black text-emerald-300">{s.netScore}</div>
+            </div>
+            <div className="rounded-xl border border-mauve/30 bg-ink-950/90 px-3 py-2 text-white">
+              <div className="text-[10px] uppercase tracking-wider text-slate-400">Wrong</div>
+              <div className="font-display text-xl font-black text-rose-300">{s.wrongCount ?? 0}</div>
+            </div>
+            <div className="rounded-xl border border-mauve/30 bg-ink-950/90 px-3 py-2 text-white">
+              <div className="text-[10px] uppercase tracking-wider text-slate-400">Negative Lost</div>
+              <div className="font-display text-xl font-black text-amber-300">-{s.negativeLost ?? 0}</div>
+            </div>
+            <div className="rounded-xl border border-mauve/30 bg-ink-950/90 px-3 py-2 text-white">
+              <div className="text-[10px] uppercase tracking-wider text-slate-400">Skipped</div>
+              <div className="font-display text-xl font-black text-slate-200">{s.skippedCount ?? 0}</div>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-2 gap-3 text-left">
         {[
@@ -332,7 +362,7 @@ export function PlayPage() {
   const { user, refresh, setUser } = useAuth();
   const { meta } = useLive();
   const { toast, achievements } = useToast();
-  const { saved, busy: saving, save } = useSaver();
+  const { saved, busy: saving, save, markSaved } = useSaver();
 
   const [view, setView] = useState<QuizView | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -423,7 +453,10 @@ export function PlayPage() {
       try {
         const r = await api.answer(sid, view.question.id, choice);
         setResult(r);
-        if (r.correct) {
+        if (r.autoSaved) markSaved(view.question.id);
+        if (r.skipped) {
+          sfx.click();
+        } else if (r.correct) {
           sfx.correct(r.combo);
           burst(0.5, 0.65, r.combo >= 5 ? 1.6 : 1);
           setFloatXp({ id: Date.now(), xp: r.xpGained });
@@ -442,7 +475,7 @@ export function PlayPage() {
         setSelected(null);
       }
     },
-    [view, result, sid, user, setUser, fail, finish],
+    [view, result, sid, user, setUser, fail, finish, markSaved],
   );
 
   const goNextRef = useRef(goNext);
@@ -454,7 +487,7 @@ export function PlayPage() {
     if (clock.limitMs) return clock.questionStart + clock.limitMs - now;
     return null;
   }, [view, clock, now]);
-  const totalMs = clock.deadline ? 90_000 : clock.limitMs;
+  const totalMs = clock.deadline ? (view?.mode === 'mock' ? Math.max(10, view.total || 25) * 45_000 : 90_000) : clock.limitMs;
 
   useEffect(() => {
     if (remainingMs === null || result || !view?.question || summary) return;
@@ -512,7 +545,7 @@ export function PlayPage() {
     if (summary.mode === 'daily' || summary.mode === 'article') return nav('/arena');
     if (summary.mode === 'practice') return nav('/vault');
     try {
-      const v = await api.startQuiz({ mode: summary.mode, count: 10 });
+      const v = await api.startQuiz({ mode: summary.mode, count: summary.mode === 'mock' ? 25 : 10, examPreset: summary.examPreset });
       setSummary(null);
       nav(`/play/${v.sessionId}`, { replace: true, state: { view: v } });
       applyView(v);
@@ -627,9 +660,9 @@ export function PlayPage() {
             <motion.span
               animate={urgent && !result ? { scale: [1, 1.25, 1] } : { scale: 1 }}
               transition={{ duration: 0.5, repeat: urgent && !result ? Infinity : 0 }}
-              className={cx('w-12 text-right font-mono text-sm font-bold', urgent ? 'text-rose-400' : 'text-slate-300')}
+              className={cx('w-16 text-right font-mono text-sm font-bold', urgent ? 'text-rose-400' : 'text-slate-300')}
             >
-              {secs}s
+              {secs > 90 ? `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}` : `${secs}s`}
             </motion.span>
           </div>
         )}
@@ -675,6 +708,20 @@ export function PlayPage() {
             <Options q={q} removed={view.removed} selected={selected} answer={result ? result.answer : null} onSelect={submit} disabled={pending || answering.current} />
           </div>
 
+          {!result && view.mode === 'mock' && (
+            <div className="mt-4 flex items-center justify-between gap-2">
+              <span className="text-xs text-slate-400">Unsure? Leave unattempted to avoid negative marks.</span>
+              <button
+                type="button"
+                onClick={() => void submit(-2)}
+                disabled={pending || answering.current}
+                className="btn-ghost !py-1.5 text-xs"
+              >
+                <SkipForward className="h-3.5 w-3.5" /> Skip (0 marks)
+              </button>
+            </div>
+          )}
+
           <AnimatePresence>
             {result && (
               <motion.div initial={{ opacity: 0, y: 16, height: 0 }} animate={{ opacity: 1, y: 0, height: 'auto' }} className="relative overflow-hidden">
@@ -685,7 +732,7 @@ export function PlayPage() {
                   transition={{ delay: 0.15, type: 'spring', stiffness: 520, damping: 20 }}
                   className="pointer-events-none absolute right-2 top-9 z-20"
                 >
-                  <span className="stamp !text-xl sm:!text-2xl">{result.correct ? 'Verified' : result.timedOut ? 'Too late' : 'False'}</span>
+                  <span className="stamp !text-xl sm:!text-2xl">{result.skipped ? 'Skipped' : result.correct ? 'Verified' : result.timedOut ? 'Too late' : 'False'}</span>
                 </motion.div>
 
                 <div className="mt-6 border-t-2 border-mauve/20 pt-5">
@@ -694,26 +741,29 @@ export function PlayPage() {
                       initial={{ scale: 0, rotate: -90 }}
                       animate={{ scale: 1, rotate: 0 }}
                       transition={{ type: 'spring', stiffness: 300, damping: 14 }}
-                      className={cx('grid h-10 w-10 place-items-center border-2 border-mauve', result.correct ? 'bg-mauve text-peach' : 'hatch bg-danger text-mauve')}
+                      className={cx(
+                        'grid h-10 w-10 place-items-center border-2 border-mauve',
+                        result.skipped ? 'bg-ink-900 text-slate-300' : result.correct ? 'bg-mauve text-peach' : 'hatch bg-danger text-mauve',
+                      )}
                     >
-                      {result.correct ? <Target className="h-5 w-5" /> : <X className="h-5 w-5" />}
+                      {result.skipped ? <SkipForward className="h-5 w-5" /> : result.correct ? <Target className="h-5 w-5" /> : <X className="h-5 w-5" />}
                     </motion.div>
                     <div>
                       <div className="font-display text-2xl font-black text-white">
-                        {result.correct
+                        {result.skipped
+                          ? 'Skipped (0 marks)'
+                          : result.correct
                           ? result.combo >= 5
                             ? 'Unstoppable!'
                             : `${result.combo} combo!`
-                          : result.combo >= 3
-                          ? 'On fire!'
-                          : result.correct
-                          ? 'Correct!'
                           : result.timedOut
                           ? "Time's up!"
                           : 'Not quite'}
                       </div>
                       <div className="text-xs text-slate-400">
-                        {result.correct ? `+${result.xpGained} XP · +${result.coinsGained} coins` : `Answer: ${LETTERS[result.answer]}. ${q.options[result.answer]}`}
+                        {result.correct
+                          ? `+${result.xpGained} XP · +${result.coinsGained} coins`
+                          : `Answer: ${LETTERS[result.answer]}. ${q.options[result.answer]}${result.autoSaved ? ' · Auto-saved to Vault' : ''}`}
                       </div>
                     </div>
                   </div>

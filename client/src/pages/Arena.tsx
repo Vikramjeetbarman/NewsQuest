@@ -15,6 +15,7 @@ import {
   Crosshair,
   Divide,
   FileBarChart,
+  FileCheck2,
   Gavel,
   Heart,
   Infinity as InfinityIcon,
@@ -41,14 +42,21 @@ import { useLive } from '../contexts/LiveContext';
 import { api } from '../lib/api';
 import { cx } from '../lib/format';
 import { DIFFICULTY_STYLE, PALETTE, SECTION_ORDER, SECTION_STYLE } from '../lib/sections';
-import type { Catalog, Difficulty, Digest, LensItem, ModeKey, SectionKey } from '../lib/types';
+import type { Catalog, Difficulty, Digest, ExamPreset, LensItem, ModeKey, SectionKey } from '../lib/types';
 import { useStartQuiz } from '../lib/useStartQuiz';
 
 const MODE_UI: Partial<Record<ModeKey, { icon: LucideIcon; tile: string; perks: string[] }>> = {
   classic: { icon: Crosshair, tile: 'bg-bronze text-mauve', perks: ['30s / question', 'Custom filters'] },
   blitz: { icon: Zap, tile: 'bg-peach text-mauve', perks: ['90s sprint', 'Speed bonus XP'] },
   survival: { icon: Heart, tile: 'bg-wood text-peach', perks: ['3 lives', '1.2x XP'] },
+  mock: { icon: FileCheck2, tile: 'bg-mauve text-peach', perks: ['Negative marks', 'Skip without loss'] },
 };
+
+const EXAM_PRESET_OPTS: { key: ExamPreset; label: string }[] = [
+  { key: 'upsc', label: 'UPSC (+2 / -0.66)' },
+  { key: 'ssc', label: 'SSC / Bank (+1 / -0.25)' },
+  { key: 'none', label: 'No negative (+1 / 0)' },
+];
 
 const LENS: { key: keyof Omit<Digest['lens'], 'numbers'>; label: string; icon: LucideIcon }[] = [
   { key: 'persons', label: 'People', icon: Users },
@@ -148,7 +156,9 @@ export function ArenaPage() {
   const { start, starting } = useStartQuiz();
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [digest, setDigest] = useState<Digest | null>(null);
-  const [mode, setMode] = useState<'classic' | 'blitz' | 'survival'>('classic');
+  const [mode, setMode] = useState<'classic' | 'blitz' | 'survival' | 'mock'>('classic');
+  const [examPreset, setExamPreset] = useState<ExamPreset>('upsc');
+  const [autoSaveWrong, setAutoSaveWrong] = useState(() => api.autoSaveWrong());
   const [sections, setSections] = useState<SectionKey[]>(() => {
     const s = sp.get('section');
     return s && (SECTION_ORDER as string[]).includes(s) ? [s as SectionKey] : [];
@@ -166,7 +176,10 @@ export function ArenaPage() {
   const highlightDaily = sp.get('mode') === 'daily';
 
   useEffect(() => {
-    api.catalog().then(setCatalog).catch(() => {});
+    api.catalog().then((c) => {
+      setCatalog(c);
+      setAutoSaveWrong(api.autoSaveWrong());
+    }).catch(() => {});
   }, [user?.id, newsVersion]);
 
   useEffect(() => {
@@ -444,8 +457,8 @@ export function ArenaPage() {
           </Link>
         </div>
 
-        <div className="grid gap-2.5 sm:grid-cols-3">
-          {(Object.keys(MODE_UI) as ('classic' | 'blitz' | 'survival')[]).map((k) => {
+        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+          {(Object.keys(MODE_UI) as ('classic' | 'blitz' | 'survival' | 'mock')[]).map((k) => {
             const ui = MODE_UI[k]!;
             const info = catalog?.modes[k];
             const active = mode === k;
@@ -473,6 +486,47 @@ export function ArenaPage() {
         </div>
 
         <div className="mt-4 space-y-4">
+          {mode === 'mock' && (
+            <div className="rounded-xl border-2 border-mauve/40 bg-ink-900/70 p-3 space-y-3">
+              <div>
+                <div className="label mb-1.5">Negative marking scheme</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {EXAM_PRESET_OPTS.map((p) => (
+                    <button
+                      key={p.key}
+                      type="button"
+                      onClick={() => setExamPreset(p.key)}
+                      className={cx(
+                        'rounded-lg border-2 px-2.5 py-1 text-xs font-bold transition',
+                        examPreset === p.key ? 'border-mauve bg-mauve text-peach' : 'border-mauve/30 text-slate-300 hover:border-mauve',
+                      )}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <div className="label mb-1.5">Paper length</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[15, 25, 50, 100].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => setCount(n)}
+                      className={cx(
+                        'rounded-lg border-2 px-3 py-1 font-mono text-xs font-bold transition',
+                        count === n ? 'border-mauve bg-bronze text-mauve' : 'border-mauve/30 text-slate-300 hover:border-mauve',
+                      )}
+                    >
+                      {n} Qs
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
           <div>
             <div className="label mb-1.5">Sections {sections.length ? `(${sections.length})` : '(all)'}</div>
             <div className="flex flex-wrap gap-1.5">
@@ -491,17 +545,36 @@ export function ArenaPage() {
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-mauve/20 pt-3">
-            <button
-              type="button"
-              onClick={() => setShowFilters((v) => !v)}
-              className="flex items-center gap-2 text-xs font-bold text-slate-300 hover:text-white"
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5 text-bronze" />
-              <span>
-                Difficulty &amp; Formats {(diffs.length || types.length) ? `(${diffs.length + types.length} active)` : '(all mixed)'}
-              </span>
-              <ChevronDown className={cx('h-3.5 w-3.5 transition-transform', showFilters && 'rotate-180')} />
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setShowFilters((v) => !v)}
+                className="flex items-center gap-2 text-xs font-bold text-slate-300 hover:text-white"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5 text-bronze" />
+                <span>
+                  Difficulty &amp; Formats {(diffs.length || types.length) ? `(${diffs.length + types.length} active)` : '(all mixed)'}
+                </span>
+                <ChevronDown className={cx('h-3.5 w-3.5 transition-transform', showFilters && 'rotate-180')} />
+              </button>
+
+              {user && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const next = await api.setAutoSaveWrong(!autoSaveWrong);
+                    setAutoSaveWrong(next);
+                  }}
+                  className={cx(
+                    'flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition',
+                    autoSaveWrong ? 'border-mauve bg-bronze/35 text-white' : 'border-mauve/30 text-slate-400',
+                  )}
+                  title="Automatically save wrong answers to your Vault for spaced repetition"
+                >
+                  <Bookmark className="h-3 w-3 text-bronze" /> Auto-save mistakes: {autoSaveWrong ? 'ON' : 'OFF'}
+                </button>
+              )}
+            </div>
 
             {mode === 'classic' && (
               <div className="flex items-center gap-3">
@@ -586,7 +659,8 @@ export function ArenaPage() {
                 sections: sections.length ? sections : undefined,
                 difficulties: diffs.length ? diffs : undefined,
                 types: types.length ? types : undefined,
-                count: mode === 'classic' ? Math.min(count, matchingPool) : undefined,
+                count: mode === 'classic' || mode === 'mock' ? Math.min(count, matchingPool) : undefined,
+                examPreset: mode === 'mock' ? examPreset : undefined,
               })
             }
             disabled={starting || matchingPool === 0}
@@ -595,7 +669,7 @@ export function ArenaPage() {
             {starting ? <Spinner className="h-5 w-5" /> : <Swords className="h-5 w-5" />}{' '}
             {matchingPool === 0
               ? 'No matching questions'
-              : `Start ${catalog?.modes[mode]?.label ?? mode}${mode === 'classic' ? ` (${Math.min(count, matchingPool)})` : ''}`}
+              : `Start ${catalog?.modes[mode]?.label ?? mode}${mode === 'classic' || mode === 'mock' ? ` (${Math.min(count, matchingPool)})` : ''}`}
           </button>
         </div>
       </motion.div>

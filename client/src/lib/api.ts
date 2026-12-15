@@ -8,7 +8,9 @@ import {
   exportVaultFile,
   fetchNewsByDate,
   finishLocalQuiz,
+  getAutoSaveWrong,
   hasFetchedDateArchive,
+  setAutoSaveWrong,
   getAccountProfiles,
   getArticleDetail,
   getAvailableNewsDates,
@@ -41,6 +43,7 @@ import {
 } from './localApp';
 import type {
   Difficulty,
+  ExamPreset,
   ModeKey,
   PowerupKey,
   SectionKey,
@@ -108,6 +111,7 @@ export const api = {
     articleId?: string;
     day?: string;
     questionIds?: string[];
+    examPreset?: ExamPreset;
   }) => startLocalQuiz(o),
   answer: (sid: string, questionId: string, choice: number) => answerLocalQuestion(sid, questionId, choice),
   next: (sid: string) => nextLocalQuestion(sid),
@@ -115,13 +119,15 @@ export const api = {
   finish: (sid: string) => finishLocalQuiz(sid),
 
   vault: (
-    o: { section?: SectionKey; difficulty?: Difficulty; type?: string; mastered?: '0' | '1'; limit?: number; offset?: number } = {},
+    o: { section?: SectionKey; difficulty?: Difficulty; type?: string; mastered?: '0' | '1' | 'due'; limit?: number; offset?: number } = {},
     _opts?: RequestOptions,
   ) => listVault(o),
+  autoSaveWrong: () => getAutoSaveWrong(),
+  setAutoSaveWrong: (enabled: boolean) => setAutoSaveWrong(enabled),
   save: (questionId: string, note?: string) => saveToVault(questionId, note),
   updateSaved: (qid: string, patch: { note?: string; mastered?: boolean }) => updateVault(qid, patch),
   unsave: (qid: string) => removeFromVault(qid),
-  exportVault: (format: 'csv' | 'json') => exportVaultFile(format),
+  exportVault: (format: 'csv' | 'json' | 'pdf') => exportVaultFile(format),
 
   profile: (_opts?: RequestOptions) => getLocalProfile(),
   updateProfile: (patch: { displayName?: string; avatar?: string }): Promise<{ user: User }> =>

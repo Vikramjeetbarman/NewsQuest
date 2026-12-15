@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   Award,
   BarChart3,
+  Bell,
   BookOpen,
   Bookmark,
   ChevronDown,
@@ -43,6 +44,7 @@ import { useLive } from '../contexts/LiveContext';
 import { useToast } from '../contexts/ToastContext';
 import { api } from '../lib/api';
 import { cx, fmtDuration, pct, timeAgo } from '../lib/format';
+import { applyStudyReminder, getStudyReminder, type StudyReminderConfig } from '../lib/reminders';
 import {
   DIFFICULTY_STYLE,
   PALETTE,
@@ -70,6 +72,13 @@ export function ProfilePage() {
   const [busy, setBusy] = useState(false);
   const [activePanel, setActivePanel] = useState<ProfilePanel | null>(null);
   const [chartView, setChartView] = useState<ChartView>('radar');
+  const [reminder, setReminder] = useState<StudyReminderConfig>({ enabled: false, hour: 8, minute: 0 });
+  const [autoSaveWrong, setAutoSaveWrong] = useState(() => api.autoSaveWrong());
+
+  useEffect(() => {
+    void getStudyReminder().then(setReminder).catch(() => {});
+    setAutoSaveWrong(api.autoSaveWrong());
+  }, []);
 
   useEffect(() => {
     if (!user) return;
@@ -492,8 +501,72 @@ export function ProfilePage() {
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
-            className="card space-y-3 p-4 sm:p-5"
+            className="card space-y-4 p-4 sm:p-5"
           >
+            <div className="space-y-3 rounded-xl border-2 border-mauve/30 bg-ink-900/50 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-display text-sm font-bold text-white">
+                  <Bell className="h-4 w-4 text-bronze" /> Daily Study Reminder
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await applyStudyReminder({ ...reminder, enabled: !reminder.enabled });
+                    setReminder(res.config);
+                    toast(res.message, res.ok ? 'success' : 'error');
+                  }}
+                  className={cx(
+                    'rounded-lg border-2 px-3 py-1 text-xs font-bold transition',
+                    reminder.enabled ? 'border-mauve bg-mauve text-peach' : 'border-mauve/40 text-slate-300',
+                  )}
+                >
+                  {reminder.enabled ? 'Enabled' : 'Off'}
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                <span>Time:</span>
+                {[
+                  { label: '7:00 AM', hour: 7, minute: 0 },
+                  { label: '8:00 AM', hour: 8, minute: 0 },
+                  { label: '7:00 PM', hour: 19, minute: 0 },
+                  { label: '9:00 PM', hour: 21, minute: 0 },
+                ].map((slot) => {
+                  const selectedSlot = reminder.hour === slot.hour && reminder.minute === slot.minute;
+                  return (
+                    <button
+                      key={slot.label}
+                      type="button"
+                      onClick={async () => {
+                        const res = await applyStudyReminder({ enabled: true, hour: slot.hour, minute: slot.minute });
+                        setReminder(res.config);
+                        toast(res.message, res.ok ? 'success' : 'error');
+                      }}
+                      className={cx(
+                        'rounded-lg border px-2.5 py-1 text-xs font-semibold transition',
+                        selectedSlot && reminder.enabled ? 'border-mauve bg-bronze text-mauve' : 'border-mauve/30 text-slate-300 hover:border-mauve',
+                      )}
+                    >
+                      {slot.label}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const next = await api.setAutoSaveWrong(!autoSaveWrong);
+                    setAutoSaveWrong(next);
+                    toast(`Auto-save wrong answers: ${next ? 'ON' : 'OFF'}`, 'info');
+                  }}
+                  className={cx(
+                    'ml-auto rounded-lg border px-2.5 py-1 text-xs font-semibold transition',
+                    autoSaveWrong ? 'border-mauve bg-bronze/35 text-white' : 'border-mauve/30 text-slate-400',
+                  )}
+                >
+                  Auto-save mistakes: {autoSaveWrong ? 'ON' : 'OFF'}
+                </button>
+              </div>
+            </div>
+
             <div className="font-display text-lg font-bold text-white">Device storage, backup &amp; settings</div>
             <p className="text-xs text-slate-400">
               Your solved questions, XP, and starred Vault stay on this phone. Export a JSON backup anytime to transfer your profile.

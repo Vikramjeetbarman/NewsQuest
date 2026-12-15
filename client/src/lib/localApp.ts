@@ -39,7 +39,8 @@ import {
   type LocalAccount,
   type LocalVaultRow,
 } from '../storage/localDb';
-import { exportTextFile, hapticTap, isNativeApp } from './native';
+import { buildVaultPdfBase64 } from './briefExport';
+import { exportBinaryFile, exportTextFile, hapticTap, isNativeApp } from './native';
 import type {
   Achievement,
   AnswerResult,
@@ -49,6 +50,7 @@ import type {
   DailyStatus,
   Difficulty,
   Digest,
+  ExamPreset,
   FeedInfo,
   LevelInfo,
   Meta,
@@ -105,7 +107,12 @@ export function levelInfo(xp: number): LevelInfo {
 }
 
 const BASE_XP: Record<Difficulty, number> = { easy: 10, medium: 15, hard: 25, expert: 40 };
-const MODE_MULT: Record<ModeKey, number> = { classic: 1, blitz: 1, survival: 1.2, daily: 1.5, practice: 0.5, article: 1 };
+const MODE_MULT: Record<ModeKey, number> = { classic: 1, blitz: 1, survival: 1.2, mock: 1.35, daily: 1.5, practice: 0.5, article: 1 };
+const EXAM_PRESETS: Record<ExamPreset, { label: string; pos: number; neg: number }> = {
+  upsc: { label: 'UPSC (+2 / -0.66)', pos: 2, neg: 2 / 3 },
+  ssc: { label: 'SSC / Banking (+1 / -0.25)', pos: 1, neg: 0.25 },
+  none: { label: 'No negative marking (+1 / 0)', pos: 1, neg: 0 },
+};
 const POWERUPS: Record<PowerupKey, Powerup> = {
   fifty: { cost: 15, label: '50:50' },
   time: { cost: 10, label: '+15 seconds' },
@@ -116,6 +123,7 @@ const MODES: Record<ModeKey, ModeInfo> = {
   classic: { label: 'Classic', perQuestionMs: 30_000, desc: 'Pick sections & difficulty. 30s per question.' },
   blitz: { label: 'Blitz', totalMs: 90_000, desc: 'Answer as many as you can in 90 seconds.' },
   survival: { label: 'Survival', perQuestionMs: 20_000, lives: 3, desc: 'Three lives. How far can you go?' },
+  mock: { label: 'Exam Mock', totalMs: 0, desc: 'Timed paper with real negative marking.' },
   daily: { label: 'Daily Challenge', perQuestionMs: 25_000, count: 10, desc: '10 hand-picked questions. Once a day. 1.5x XP.' },
   practice: { label: 'Vault Practice', perQuestionMs: 0, desc: 'Revise saved questions at your own pace.' },
   article: { label: 'Article Quiz', perQuestionMs: 30_000, desc: 'Test yourself on one story.' },
@@ -321,8 +329,19 @@ let serverFeeds: FeedInfo[] = [];
 let serverAiEnabled = true;
 let serverFullTextMode = 'ondemand';
 let customApiUrl: string | null = null;
+let autoSaveWrongPref = true;
 let initialized = false;
 let initPromise: Promise<void> | null = null;
+
+export function getAutoSaveWrong(): boolean {
+  return autoSaveWrongPref;
+}
+
+export async function setAutoSaveWrong(enabled: boolean): Promise<boolean> {
+  autoSaveWrongPref = enabled;
+  await setSetting('autoSaveWrong', enabled ? '1' : '0');
+  return enabled;
+}
 
 const ENV_API_BASE = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
 
@@ -348,6 +367,8 @@ export async function initLocalApp(): Promise<void> {
     await ensureLocalDb();
     const savedUrl = await getSetting('apiBaseUrl');
     if (savedUrl) customApiUrl = savedUrl;
+    const savedAutoWrong = await getSetting('autoSaveWrong');
+    if (savedAutoWrong !== null) autoSaveWrongPref = savedAutoWrong !== '0';
 
     try {
       const cached = await loadLiveCache();
@@ -1014,6 +1035,9 @@ interface ActiveQuizSession {
   removed: number[];
   finished: boolean;
   summary: QuizSummary | null;
+  examPreset?: ExamPreset;
+  skippedCount: number;
+  wrongCount: number;
 }
 
 const quizSessions = new Map<string, ActiveQuizSession>();
@@ -1224,6 +1248,9 @@ function sessionView(s: ActiveQuizSession): QuizView {
     coins: s.coins,
     finished: s.finished,
     powerups: POWERUPS,
+    examPreset: s.examPreset,
+    skippedCount: s.skippedCount,
+    wrongCount: s.wrongCount,
   };
 }
 
@@ -1236,12 +1263,14 @@ export async function startLocalQuiz(o: {
   articleId?: string;
   day?: string;
   questionIds?: string[];
+  examPreset?: ExamPreset;
 }): Promise<QuizView> {
   await initLocalApp();
   const user = await getActiveAccount();
   const cfg = MODES[o.mode];
   let questions: EngineQuestion[] = [];
   let label = cfg.label;
+  const preset: ExamPreset | undefined = o.mode === 'mock' ? o.examPreset || 'upsc' : undefined;
 
   if (o.mode === 'daily') {
     const st = await getDailyStatus();
@@ -1253,7 +1282,10 @@ export async function startLocalQuiz(o: {
     const vaultRows = await getVaultRows(user.id);
     const chosen = o.questionIds?.length
       ? vaultRows.filter((r) => o.questionIds!.includes(r.questionId))
-      : vaultRows.sort((a, b) => a.mastered - b.mastered || b.savedAt - a.savedAt).slice(0, 20);
+      : vaultRows
+          .filter((r) => !r.mastered)
+          .sort((a, b) => (a.nextReviewAt ?? a.savedAt) - (b.nextReviewAt ?? b.savedAt))
+          .slice(0, 25);
     questions = shuffle(
       chosen.map((r) => snapshotToEngineQuestion(JSON.parse(r.snapshot) as RevealedQuestion)).filter(Boolean),
     ) as EngineQuestion[];
@@ -1264,16 +1296,23 @@ export async function startLocalQuiz(o: {
     const art = findArticleAny(o.articleId);
     label = art ? `Quiz: ${art.title}` : label;
   } else {
-    const count = o.mode === 'blitz' ? 60 : o.mode === 'survival' ? 80 : o.count || 10;
+    const count = o.mode === 'blitz' ? 60 : o.mode === 'survival' ? 80 : o.mode === 'mock' ? o.count || 25 : o.count || 10;
     questions = await pickQuizQuestions(user?.id || null, o, count);
-    if (o.day && o.sections?.length === 1) label = `${SECTIONS[o.sections[0]]?.label || o.sections[0]} · ${o.day}`;
-    else if (o.day) label = `News Quiz · ${o.day}`;
-    else if (o.sections?.length === 1) label = `${cfg.label} · ${SECTIONS[o.sections[0]]?.label || o.sections[0]}`;
+    if (o.mode === 'mock' && preset) {
+      label = `Exam Mock · ${EXAM_PRESETS[preset].label.split(' (')[0]}`;
+    } else if (o.day && o.sections?.length === 1) {
+      label = `${SECTIONS[o.sections[0]]?.label || o.sections[0]} · ${o.day}`;
+    } else if (o.day) {
+      label = `News Quiz · ${o.day}`;
+    } else if (o.sections?.length === 1) {
+      label = `${cfg.label} · ${SECTIONS[o.sections[0]]?.label || o.sections[0]}`;
+    }
   }
 
   if (!questions.length) throw new Error('No questions match those filters yet - try widening your selection.');
 
   const now = Date.now();
+  const mockDeadline = o.mode === 'mock' ? now + Math.max(10, questions.length) * 45_000 : null;
   const s: ActiveQuizSession = {
     id: genId(12),
     attemptId: genId(),
@@ -1287,8 +1326,8 @@ export async function startLocalQuiz(o: {
     phase: 'question',
     startedAt: now,
     questionStartedAt: now,
-    deadline: cfg.totalMs ? now + cfg.totalMs : null,
-    perQuestionMs: cfg.perQuestionMs || 0,
+    deadline: mockDeadline ?? (cfg.totalMs ? now + cfg.totalMs : null),
+    perQuestionMs: o.mode === 'mock' ? 0 : cfg.perQuestionMs || 0,
     extraMs: 0,
     lives: cfg.lives || null,
     combo: 0,
@@ -1301,6 +1340,9 @@ export async function startLocalQuiz(o: {
     removed: [],
     finished: false,
     summary: null,
+    examPreset: preset,
+    skippedCount: 0,
+    wrongCount: 0,
   };
 
   quizSessions.set(s.id, s);
@@ -1344,8 +1386,34 @@ export async function answerLocalQuestion(sid: string, questionId: string, choic
   const now = Date.now();
   const timeMs = now - s.questionStartedAt;
   const limit = timeLimit(s);
-  const timedOut = choice === -1 || (limit > 0 && timeMs > limit + 2500) || (s.deadline !== null && now > s.deadline + 2500);
-  const correct = !timedOut && choice === q.answer;
+  const manualSkip = s.mode === 'mock' && choice === -2;
+  const timedOut = !manualSkip && (choice === -1 || (limit > 0 && timeMs > limit + 2500) || (s.deadline !== null && now > s.deadline + 2500));
+  const correct = !manualSkip && !timedOut && choice === q.answer;
+
+  if (manualSkip) {
+    void hapticTap('light');
+    s.phase = 'reveal';
+    s.combo = 0;
+    s.skippedCount++;
+    s.log.push({ questionId: q.id, choice: null, correct: null, timeMs, skipped: true });
+    return {
+      correct: false,
+      timedOut: false,
+      skipped: true,
+      answer: q.answer,
+      explanation: q.explanation,
+      source: q.extra?.source || null,
+      xpGained: 0,
+      coinsGained: 0,
+      combo: 0,
+      lives: s.lives,
+      correctCount: s.correct,
+      answered: s.answered,
+      over: isOver({ ...s, index: s.index + 1 }),
+      levelUp: null,
+      streak: 0,
+    };
+  }
 
   void hapticTap(correct ? 'success' : 'error');
 
@@ -1363,6 +1431,7 @@ export async function answerLocalQuestion(sid: string, questionId: string, choic
     xp = Math.round((base * comboMult + speed) * (MODE_MULT[s.mode] || 1));
     coins = q.difficulty === 'hard' || q.difficulty === 'expert' ? 2 : 1;
   } else {
+    s.wrongCount++;
     s.combo = 0;
     if (s.lives !== null) s.lives--;
   }
@@ -1465,14 +1534,42 @@ export async function answerLocalQuestion(sid: string, questionId: string, choic
     await saveDaily({ userId: u.id, day: today, correct: s.correct, total: s.questions.length });
   }
 
+  let autoSaved = false;
   if (s.mode === 'practice') {
     const vRows = await getVaultRows(u.id);
     const vr = vRows.find((r) => r.questionId === q.id);
     if (vr) {
       vr.attempts += 1;
-      if (correct) vr.correct += 1;
-      if (vr.correct >= 3) vr.mastered = 1;
+      if (correct) {
+        vr.correct += 1;
+        const intervalDays = vr.correct === 1 ? 1 : vr.correct === 2 ? 3 : 7;
+        vr.nextReviewAt = now + intervalDays * 86_400_000;
+        if (vr.correct >= 3) vr.mastered = 1;
+      } else {
+        vr.correct = Math.max(0, vr.correct - 1);
+        vr.mastered = 0;
+        vr.nextReviewAt = now + 4 * 3_600_000;
+      }
       await upsertVaultRow(vr);
+    }
+  } else if (!correct && autoSaveWrongPref) {
+    const vRows = await getVaultRows(u.id);
+    if (!vRows.some((r) => r.questionId === q.id)) {
+      await upsertVaultRow({
+        userId: u.id,
+        questionId: q.id,
+        snapshot: JSON.stringify(revealQ(q)),
+        section: q.section,
+        difficulty: q.difficulty,
+        type: q.type,
+        note: '',
+        mastered: 0,
+        attempts: 1,
+        correct: 0,
+        savedAt: now,
+        nextReviewAt: now,
+      });
+      autoSaved = true;
     }
   }
 
@@ -1492,6 +1589,7 @@ export async function answerLocalQuestion(sid: string, questionId: string, choic
     over: isOver({ ...s, index: s.index + 1 }),
     levelUp: after.level > before.level ? after : null,
     streak: u.streak,
+    autoSaved,
   };
 }
 
@@ -1564,6 +1662,17 @@ export async function finishLocalQuiz(sid: string): Promise<QuizSummary> {
   let bonusCoins = s.answered > 0 ? 5 : 0;
   if (perfect) bonusCoins += 10;
   const byId = new Map(s.questions.map((q) => [q.id, q]));
+  const presetInfo = s.examPreset ? EXAM_PRESETS[s.examPreset] : null;
+  const mockMetrics = presetInfo
+    ? {
+        examPreset: s.examPreset,
+        skippedCount: s.skippedCount,
+        wrongCount: s.wrongCount,
+        maxScore: +(s.questions.length * presetInfo.pos).toFixed(2),
+        negativeLost: +(s.wrongCount * presetInfo.neg).toFixed(2),
+        netScore: +(s.correct * presetInfo.pos - s.wrongCount * presetInfo.neg).toFixed(2),
+      }
+    : {};
 
   if (!s.userId) {
     s.anonCoins += bonusCoins;
@@ -1586,6 +1695,7 @@ export async function finishLocalQuiz(sid: string): Promise<QuizSummary> {
       totals: { xp: s.xp, coins: s.anonCoins },
       achievements: [],
       anonymous: true,
+      ...mockMetrics,
       review: s.log.map((l) => ({ ...l, question: revealQ(byId.get(l.questionId)!) })),
     };
     return s.summary;
@@ -1650,6 +1760,7 @@ export async function finishLocalQuiz(sid: string): Promise<QuizSummary> {
     totals: { xp: fresh.xp, coins: fresh.coins },
     achievements,
     anonymous: false,
+    ...mockMetrics,
     review: s.log.map((l) => ({ ...l, question: revealQ(byId.get(l.questionId)!) })),
   };
   return s.summary;
@@ -1674,27 +1785,36 @@ function toVaultItem(r: LocalVaultRow): VaultItem {
     attempts: r.attempts,
     correct: r.correct,
     savedAt: r.savedAt,
+    nextReviewAt: r.nextReviewAt ?? r.savedAt,
   };
 }
 
-export async function listVault(o: { section?: SectionKey; difficulty?: Difficulty; type?: string; mastered?: '0' | '1'; limit?: number; offset?: number } = {}) {
+export async function listVault(
+  o: { section?: SectionKey; difficulty?: Difficulty; type?: string; mastered?: '0' | '1' | 'due'; limit?: number; offset?: number } = {},
+) {
   const u = await getActiveAccount();
   if (!u) throw new Error('Sign in or create a local profile to use Vault');
   const allRows = await getVaultRows(u.id);
-  const filtered = allRows.filter((r) => {
-    if (o.section && r.section !== o.section) return false;
-    if (o.difficulty && r.difficulty !== o.difficulty) return false;
-    if (o.type && r.type !== o.type) return false;
-    if (o.mastered === '1' && r.mastered !== 1) return false;
-    if (o.mastered === '0' && r.mastered !== 0) return false;
-    return true;
-  });
+  const now = Date.now();
+  const isDue = (r: LocalVaultRow) => r.mastered === 0 && (r.nextReviewAt ?? r.savedAt) <= now;
+  const filtered = allRows
+    .filter((r) => {
+      if (o.section && r.section !== o.section) return false;
+      if (o.difficulty && r.difficulty !== o.difficulty) return false;
+      if (o.type && r.type !== o.type) return false;
+      if (o.mastered === 'due' && !isDue(r)) return false;
+      if (o.mastered === '1' && r.mastered !== 1) return false;
+      if (o.mastered === '0' && r.mastered !== 0) return false;
+      return true;
+    })
+    .sort((a, b) => (o.mastered === 'due' ? (a.nextReviewAt ?? a.savedAt) - (b.nextReviewAt ?? b.savedAt) : b.savedAt - a.savedAt));
   const limit = o.limit ?? 50;
   const offset = o.offset ?? 0;
   return {
     items: filtered.slice(offset, offset + limit).map(toVaultItem),
     total: allRows.length,
     mastered: allRows.filter((r) => r.mastered === 1).length,
+    due: allRows.filter(isDue).length,
   };
 }
 
@@ -1742,6 +1862,7 @@ export async function saveToVault(questionId: string, note = ''): Promise<{ ok: 
     attempts: 0,
     correct: 0,
     savedAt: Date.now(),
+    nextReviewAt: Date.now(),
   });
   return { ok: true, achievements: await evaluateAchievements(u.id) };
 }
@@ -1771,11 +1892,16 @@ const csvCell = (v: unknown) => {
   return `"${s.replace(/"/g, '""')}"`;
 };
 
-export async function exportVaultFile(format: 'csv' | 'json'): Promise<void> {
+export async function exportVaultFile(format: 'csv' | 'json' | 'pdf'): Promise<void> {
   const u = await getActiveAccount();
   if (!u) throw new Error('Sign in required');
   const items = (await getVaultRows(u.id)).map(toVaultItem);
   const stamp = dayKey();
+  if (format === 'pdf') {
+    const b64 = buildVaultPdfBase64(items, QUESTION_TYPES);
+    await exportBinaryFile(`newsquest-vault-${stamp}.pdf`, b64, 'application/pdf');
+    return;
+  }
   if (format === 'json') {
     await exportTextFile(`newsquest-vault-${stamp}.json`, JSON.stringify({ exportedAt: new Date().toISOString(), items }, null, 2), 'application/json');
     return;

@@ -13,6 +13,7 @@ interface LiveApi {
   meta: Meta | null;
   metaError: string | null;
   connected: boolean;
+  syncing: boolean;
   status: PipelineStatus | null;
   newsVersion: number;
   lastNews: NewsEvent | null;
@@ -25,6 +26,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   const [meta, setMeta] = useState<Meta | null>(null);
   const [metaError, setMetaError] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
+  const [syncing, setSyncing] = useState(true);
   const [status, setStatus] = useState<PipelineStatus | null>(null);
   const [newsVersion, setNewsVersion] = useState(0);
   const [lastNews, setLastNews] = useState<NewsEvent | null>(null);
@@ -46,15 +48,21 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     (async () => {
       await initLocalApp();
       if (!cancelled) await refreshMeta();
-      try {
-        const res = await syncWithServer(false);
-        if (!cancelled && res.synced) {
-          setNewsVersion((v) => v + 1);
-          await refreshMeta();
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const res = await syncWithServer(false);
+          if (!cancelled && res.synced) {
+            setNewsVersion((v) => v + 1);
+            await refreshMeta();
+          }
+          break;
+        } catch {
+          if (attempt === 0 && !cancelled) {
+            await new Promise((r) => setTimeout(r, 4000));
+          }
         }
-      } catch {
-        // Offline or server unavailable — seamlessly stay on cached/demo content
       }
+      if (!cancelled) setSyncing(false);
     })();
     return () => {
       cancelled = true;
@@ -113,8 +121,8 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   }, [refreshMeta]);
 
   const value = useMemo(
-    () => ({ meta, metaError, connected, status, newsVersion, lastNews, refreshMeta }),
-    [meta, metaError, connected, status, newsVersion, lastNews, refreshMeta],
+    () => ({ meta, metaError, connected, syncing, status, newsVersion, lastNews, refreshMeta }),
+    [meta, metaError, connected, syncing, status, newsVersion, lastNews, refreshMeta],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

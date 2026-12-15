@@ -12,7 +12,8 @@ export type SectionKey =
 
 export type SourceKey = 'pib' | 'toi' | 'hindu';
 export type Difficulty = 'easy' | 'medium' | 'hard' | 'expert';
-export type ModeKey = 'classic' | 'blitz' | 'survival' | 'daily' | 'practice' | 'article';
+export type ModeKey = 'classic' | 'blitz' | 'survival' | 'mock' | 'daily' | 'practice' | 'article';
+export type ExamPreset = 'upsc' | 'ssc' | 'none';
 export type PowerupKey = 'fifty' | 'time' | 'skip';
 
 export interface SectionInfo {
@@ -242,6 +243,9 @@ export interface QuizView {
   finished: boolean;
   powerups: Record<PowerupKey, Powerup>;
   over?: boolean;
+  examPreset?: ExamPreset;
+  skippedCount?: number;
+  wrongCount?: number;
 }
 
 export interface AnswerResult {
@@ -259,6 +263,8 @@ export interface AnswerResult {
   over: boolean;
   levelUp: LevelInfo | null;
   streak: number;
+  skipped?: boolean;
+  autoSaved?: boolean;
 }
 
 export interface PowerupResult {
@@ -290,6 +296,12 @@ export interface QuizSummary {
   totals: { xp: number; coins: number };
   achievements: Achievement[];
   anonymous?: boolean;
+  examPreset?: ExamPreset;
+  skippedCount?: number;
+  wrongCount?: number;
+  netScore?: number;
+  maxScore?: number;
+  negativeLost?: number;
   review: {
     questionId: string;
     choice: number | null;
@@ -349,6 +361,7 @@ export interface VaultItem {
   attempts: number;
   correct: number;
   savedAt: number;
+  nextReviewAt?: number;
 }
 
 export interface Breakdown {

@@ -1,12 +1,16 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   BookText,
+  Download,
   FileBarChart,
   Hash,
   Layers,
   ListChecks,
   Search,
+  Share2,
+  Square,
   Swords,
+  Volume2,
   Waypoints,
   X,
 } from 'lucide-react';
@@ -18,37 +22,149 @@ import { SwipeStoryDeck } from '../components/SwipeStoryDeck';
 import { WordCloud } from '../components/charts';
 import { EmptyState, Skeleton, Spinner } from '../components/ui';
 import { useLive } from '../contexts/LiveContext';
+import { useToast } from '../contexts/ToastContext';
 import { api } from '../lib/api';
+import { buildDigestPdfBase64, formatDigestShareText } from '../lib/briefExport';
 import { cx, timeAgo } from '../lib/format';
+import { exportBinaryFile, shareStudyText } from '../lib/native';
 import { SECTION_ORDER, SECTION_STYLE } from '../lib/sections';
+import { isSpeechSupported, speakLines, stopSpeaking } from '../lib/speech';
 import type { ArticleCard as Card, Digest, SectionKey } from '../lib/types';
 import { useStartQuiz } from '../lib/useStartQuiz';
 
-function BriefSection({ digest, section, day }: { digest: Digest; section: SectionKey | 'all'; day: string | null }) {
+const RATES = [1, 1.25, 1.5] as const;
+
+function BriefSection({
+  digest,
+  section,
+  sectionTitle,
+  day,
+  articles,
+}: {
+  digest: Digest;
+  section: SectionKey | 'all';
+  sectionTitle: string;
+  day: string | null;
+  articles: Card[];
+}) {
   const { start, starting } = useStartQuiz();
+  const { toast } = useToast();
+  const [speaking, setSpeaking] = useState(false);
+  const [rateIdx, setRateIdx] = useState(0);
+  const [exporting, setExporting] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      void stopSpeaking();
+    };
+  }, [digest.generatedAt, section, day]);
+
   if (!digest.articleCount) return null;
 
+  const rate = RATES[rateIdx];
+  const speechOk = isSpeechSupported();
+
+  const toggleSpeak = async () => {
+    if (speaking) {
+      await stopSpeaking();
+      setSpeaking(false);
+      return;
+    }
+    setSpeaking(true);
+    const lines = [
+      `NewsQuest ${sectionTitle} 60-second brief${day ? ` for ${day}` : ''}.`,
+      ...digest.brief.map((b, i) => `Point ${i + 1}: ${b.text}`),
+    ];
+    await speakLines(lines, rate, () => setSpeaking(false));
+  };
+
+  const downloadPdf = async () => {
+    setExporting(true);
+    try {
+      const b64 = buildDigestPdfBase64(digest, articles, sectionTitle, day);
+      const stamp = day || new Date().toISOString().slice(0, 10);
+      await exportBinaryFile(`newsquest-${section}-${stamp}.pdf`, b64, 'application/pdf');
+      toast('Study brief PDF ready!', 'success');
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const shareNotes = async () => {
+    try {
+      const text = formatDigestShareText(digest, articles, sectionTitle, day);
+      const res = await shareStudyText(`NewsQuest · ${sectionTitle} Brief`, text);
+      toast(res === 'copied' ? 'Study brief copied to clipboard!' : 'Study brief shared!', 'success');
+    } catch {}
+  };
+
   return (
-    <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="card relative overflow-hidden p-6">
-      <div className="relative mb-4 flex flex-wrap items-center gap-3">
+    <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="card relative overflow-hidden p-5 sm:p-6">
+      <div className="relative mb-4 flex flex-wrap items-center gap-2.5">
         <ListChecks className="h-5 w-5 text-violet-300" />
         <h2 className="font-display text-xl font-bold text-white">The 60-second brief</h2>
         <span className="chip">{digest.articleCount} {digest.articleCount === 1 ? 'story' : 'stories'} analysed</span>
-        <button
-          onClick={() =>
-            start({
-              mode: 'classic',
-              sections: section === 'all' ? undefined : [section],
-              day: day || undefined,
-              count: 10,
-            })
-          }
-          disabled={starting}
-          className="btn-cta ml-auto !min-h-0 !px-5 !py-2.5 !text-sm"
-        >
-          {starting ? <Spinner className="h-4 w-4" /> : <Swords className="h-4 w-4" />}
-          {day ? `Quiz ${day}` : 'Quiz this section'}
-        </button>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {speechOk && (
+            <>
+              <button
+                type="button"
+                onClick={toggleSpeak}
+                className={cx('btn-ghost !min-h-0 !px-3 !py-1.5 text-xs', speaking && '!bg-mauve !text-peach')}
+                title="Listen to the 60-second brief"
+              >
+                {speaking ? <Square className="h-3.5 w-3.5 fill-current" /> : <Volume2 className="h-3.5 w-3.5" />}
+                {speaking ? 'Stop' : 'Listen'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = (rateIdx + 1) % RATES.length;
+                  setRateIdx(next);
+                  if (speaking) void stopSpeaking().then(() => setSpeaking(false));
+                }}
+                className="btn-subtle !px-2 !py-1.5 font-mono text-[11px]"
+                title="Audio playback speed"
+              >
+                {rate}x
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={shareNotes}
+            className="btn-ghost !min-h-0 !px-3 !py-1.5 text-xs"
+            title="Share study notes"
+          >
+            <Share2 className="h-3.5 w-3.5" /> Share
+          </button>
+          <button
+            type="button"
+            onClick={downloadPdf}
+            disabled={exporting}
+            className="btn-ghost !min-h-0 !px-3 !py-1.5 text-xs"
+            title="Download brief as printable PDF"
+          >
+            {exporting ? <Spinner className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />} PDF
+          </button>
+          <button
+            onClick={() =>
+              start({
+                mode: 'classic',
+                sections: section === 'all' ? undefined : [section],
+                day: day || undefined,
+                count: 10,
+              })
+            }
+            disabled={starting}
+            className="btn-cta !min-h-0 !px-4 !py-2 !text-xs sm:!text-sm"
+          >
+            {starting ? <Spinner className="h-4 w-4" /> : <Swords className="h-4 w-4" />}
+            {day ? `Quiz ${day}` : 'Quiz section'}
+          </button>
+        </div>
       </div>
       <ol className="relative space-y-3">
         {digest.brief.map((b, i) => (
@@ -159,7 +275,7 @@ export function NewsPage() {
   const params = useParams();
   const [sp, setSp] = useSearchParams();
   const nav = useNavigate();
-  const { meta, newsVersion } = useLive();
+  const { meta, newsVersion, syncing } = useLive();
   const section = (SECTION_ORDER as string[]).includes(params.section ?? '') ? (params.section as SectionKey) : null;
   const q = sp.get('q') ?? '';
   const selectedDay = sp.get('date') || null;
@@ -375,7 +491,15 @@ export function NewsPage() {
 
       {!q && (
         digest ? (
-          items && items.length > 0 ? <BriefSection digest={digest} section={section ?? 'all'} day={selectedDay} /> : null
+          items && items.length > 0 ? (
+            <BriefSection
+              digest={digest}
+              section={section ?? 'all'}
+              sectionTitle={info?.label ?? 'All sections'}
+              day={selectedDay}
+              articles={items}
+            />
+          ) : null
         ) : (
           <Skeleton className="h-60 w-full" />
         )
@@ -423,6 +547,8 @@ export function NewsPage() {
             ) : (
               q
                 ? 'Try a different keyword or section.'
+                : syncing
+                ? 'Warming up live news wires — fresh stories will appear in a few seconds.'
                 : 'No stories loaded yet. Connect to the internet to fetch today’s live news, or pick a past date from the Exam calendar above.'
             )}
           </EmptyState>
