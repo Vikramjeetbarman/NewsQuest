@@ -22,19 +22,21 @@ export function LeaderboardPage() {
   const [players, setPlayers] = useState(0);
 
   useEffect(() => {
-    let alive = true;
+    const ac = new AbortController();
     setRows(null);
-    api.leaderboard(period).then(
+    api.leaderboard(period, { signal: ac.signal }).then(
       (r) => {
-        if (!alive) return;
         setRows(r.items);
         setMe(r.me);
         setPlayers(r.players);
       },
-      () => alive && setRows([]),
+      (err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setRows([]);
+      },
     );
     return () => {
-      alive = false;
+      ac.abort();
     };
   }, [period, user?.id]);
 

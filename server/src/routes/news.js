@@ -24,6 +24,16 @@ const ARTICLE_TREND_COLS = `${ARTICLE_CARD_COLS}, entities`;
 const ARTICLE_DIGEST_COLS = 'id, section, title, description, published_at, summary, keywords, entities';
 const ARTICLE_RELATED_COLS = 'id, section, title, entities';
 let trendingCache = null;
+const relatedCache = new Map();
+let metaCache = null;
+let tickerCache = null;
+
+export function invalidateNewsCaches() {
+  trendingCache = null;
+  metaCache = null;
+  tickerCache = null;
+  relatedCache.clear();
+}
 
 function card(a, counts) {
   return {
@@ -76,7 +86,11 @@ newsRouter.get(
   '/meta',
   asyncH(async (_req, res) => {
     const scope = demoScope();
-    res.json({
+    const now = Date.now();
+    if (metaCache && metaCache.scope === scope && now - metaCache.at < 60_000) {
+      return res.json(metaCache.data);
+    }
+    const data = {
       sections: await sectionCounts(scope),
       sources: SOURCES,
       status: publicStatus(),
@@ -85,7 +99,9 @@ newsRouter.get(
       fullTextMode: config.fullTextMode,
       demo: scope === 1,
       timezone: config.timezone,
-    });
+    };
+    metaCache = { scope, at: now, data };
+    res.json(data);
   }),
 );
 
@@ -118,10 +134,17 @@ newsRouter.get(
 newsRouter.get(
   '/news/ticker',
   asyncH(async (_req, res) => {
+    const scope = demoScope();
+    const now = Date.now();
+    if (tickerCache && tickerCache.scope === scope && now - tickerCache.at < 60_000) {
+      return res.json(tickerCache.data);
+    }
     const rows = await all('SELECT id, title, section, source, published_at FROM articles WHERE is_demo = $1 ORDER BY published_at DESC LIMIT 15', [
-      demoScope(),
+      scope,
     ]);
-    res.json({ items: rows.map((r) => ({ id: r.id, title: r.title, section: r.section, source: r.source, publishedAt: r.published_at })) });
+    const data = { items: rows.map((r) => ({ id: r.id, title: r.title, section: r.section, source: r.source, publishedAt: r.published_at })) };
+    tickerCache = { scope, at: now, data };
+    res.json(data);
   }),
 );
 
@@ -186,9 +209,12 @@ newsRouter.get(
   }),
 );
 
+const ARTICLE_LOAD_COLS =
+  'id, source, section, feed_id, title, title_key, link, description, content, image, author, published_at, fetched_at, summary, keywords, entities, is_demo, deep, ai';
+
 async function loadArticle(id) {
   if (!ID.test(id)) throw new HttpError(404, 'Article not found');
-  const row = await one('SELECT * FROM articles WHERE id = $1', [id]);
+  const row = await one(`SELECT ${ARTICLE_LOAD_COLS} FROM articles WHERE id = $1`, [id]);
   if (!row) throw new HttpError(404, 'Article not found');
   return rowToArticle(row);
 }
@@ -198,31 +224,43 @@ newsRouter.get(
   asyncH(async (req, res) => {
     const a = await loadArticle(req.params.id);
     const qs = await all('SELECT type, difficulty, COUNT(*) AS n FROM questions WHERE article_id = $1 GROUP BY type, difficulty', [a.id]);
-    const keyEnts = (x) => (x.entities || []).filter((e) => !['MISC', 'TERM'].includes(e.type) && e.text !== 'India');
-    const ents = new Set(keyEnts(a).slice(0, 6).map((e) => e.text.toLowerCase()));
-    const relatedCandidates = (
-      await all(`SELECT ${ARTICLE_RELATED_COLS} FROM articles WHERE is_demo = $1 AND id != $2 ORDER BY published_at DESC LIMIT 120`, [
-        a.isDemo ? 1 : 0,
-        a.id,
-      ])
-    )
-      .map(rowToArticle)
-      .map((o) => {
-        const shared = new Set(keyEnts(o).filter((e) => ents.has(e.text.toLowerCase())).map((e) => e.text.toLowerCase())).size;
-        const same = o.section === a.section;
-        return { o, shared, score: shared * 2 + (same ? 1 : 0) };
-      })
-      .filter((x) => x.shared >= 2 || (x.shared === 1 && x.o.section === a.section))
-      .sort((x, y) => y.score - x.score)
-      .slice(0, 4)
-      .map((x) => x.o.id);
-    const relatedRows = relatedCandidates.length
-      ? await all(`SELECT ${ARTICLE_CARD_COLS} FROM articles WHERE id = ANY($1)`, [relatedCandidates])
-      : [];
-    const relatedById = new Map(relatedRows.map(rowToArticle).map((article) => [article.id, article]));
-    const related = relatedCandidates.map((id) => relatedById.get(id)).filter(Boolean);
-    const read = req.user ? Boolean(await one('SELECT 1 FROM reads WHERE user_id = $1 AND article_id = $2', [req.user.id, a.id])) : false;
-    const [main, ...relatedCards] = await cards([a, ...related]);
+
+    let relatedCards = [];
+    const cached = relatedCache.get(a.id);
+    if (cached && Date.now() - cached.at < 10 * 60_000) {
+      relatedCards = cached.cards;
+    } else {
+      const keyEnts = (x) => (x.entities || []).filter((e) => !['MISC', 'TERM'].includes(e.type) && e.text !== 'India');
+      const ents = new Set(keyEnts(a).slice(0, 6).map((e) => e.text.toLowerCase()));
+      const relatedCandidates = (
+        await all(
+          `SELECT ${ARTICLE_RELATED_COLS} FROM articles WHERE is_demo = $1 AND id != $2 ORDER BY published_at DESC LIMIT 40`,
+          [a.isDemo ? 1 : 0, a.id],
+        )
+      )
+        .map(rowToArticle)
+        .map((o) => {
+          const shared = new Set(keyEnts(o).filter((e) => ents.has(e.text.toLowerCase())).map((e) => e.text.toLowerCase())).size;
+          const same = o.section === a.section;
+          return { o, shared, score: shared * 2 + (same ? 1 : 0) };
+        })
+        .filter((x) => x.shared >= 2 || (x.shared === 1 && x.o.section === a.section))
+        .sort((x, y) => y.score - x.score)
+        .slice(0, 4)
+        .map((x) => x.o.id);
+
+      const relatedRows = relatedCandidates.length
+        ? await all(`SELECT ${ARTICLE_CARD_COLS} FROM articles WHERE id = ANY($1)`, [relatedCandidates])
+        : [];
+      const relatedById = new Map(relatedRows.map(rowToArticle).map((article) => [article.id, article]));
+      const related = relatedCandidates.map((id) => relatedById.get(id)).filter(Boolean);
+      relatedCards = (await cards(related));
+      if (relatedCache.size > 200) relatedCache.clear();
+      relatedCache.set(a.id, { at: Date.now(), cards: relatedCards });
+    }
+
+    const read = req.user ? Boolean(await one('SELECT 1 FROM reads WHERE user_id = $1 AND article_id = $2 LIMIT 1', [req.user.id, a.id])) : false;
+    const [main] = await cards([a]);
     res.json({
       article: { ...main, content: a.content || a.description, summary: a.summary, keywords: a.keywords, entities: a.entities, author: a.author },
       questions: { total: qs.reduce((s, r) => s + r.n, 0), breakdown: qs },
@@ -282,8 +320,10 @@ newsRouter.post(
   '/admin/refresh',
   requireUser,
   refreshLimiter,
-  asyncH(async (_req, res) => {
+  asyncH(async (req, res) => {
+    if (!req.user || req.user.is_guest) throw new HttpError(403, 'Forbidden: registered user required');
     const r = await runCycle();
+    invalidateNewsCaches();
     res.json({ ...r, status: publicStatus() });
   }),
 );

@@ -54,11 +54,18 @@ export function ArticlePage() {
   const { scrollYProgress } = useScroll();
   const progress = useSpring(scrollYProgress, { stiffness: 120, damping: 24 });
 
-  const load = () => api.article(id).then(setData, (e) => setError(e.message));
+  const load = (signal?: AbortSignal) =>
+    api.article(id, { signal }).then(setData, (e) => {
+      if (e instanceof DOMException && e.name === 'AbortError') return;
+      setError(e.message);
+    });
+
   useEffect(() => {
+    const ac = new AbortController();
     setData(null);
     setError(null);
-    void load();
+    void load(ac.signal);
+    return () => ac.abort();
   }, [id]);
 
   useEffect(() => {

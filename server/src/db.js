@@ -8,6 +8,12 @@ pg.types.setTypeParser(pg.types.builtins.NUMERIC, Number);
 export const pool = new pg.Pool({
   connectionString: config.db.url,
   options: config.db.schema ? `-c search_path=${config.db.schema}` : undefined,
+  max: 10,
+  idleTimeoutMillis: 30_000,
+  connectionTimeoutMillis: 5_000,
+  keepAlive: true,
+  keepAliveInitialDelayMillis: 10_000,
+  allowExitOnIdle: true,
 });
 pool.on('error', (err) => console.error('[db] idle connection error:', err.message));
 
@@ -36,6 +42,8 @@ CREATE TABLE IF NOT EXISTS articles (
 CREATE INDEX IF NOT EXISTS idx_articles_pub ON articles(is_demo, published_at DESC);
 CREATE INDEX IF NOT EXISTS idx_articles_section ON articles(is_demo, section, published_at DESC);
 CREATE INDEX IF NOT EXISTS idx_articles_title ON articles(title_key);
+CREATE INDEX IF NOT EXISTS idx_articles_link ON articles(link);
+CREATE INDEX IF NOT EXISTS idx_articles_scope_section ON articles(is_demo, section, published_at DESC, id);
 
 CREATE TABLE IF NOT EXISTS questions (
   id          TEXT PRIMARY KEY,
@@ -53,6 +61,8 @@ CREATE TABLE IF NOT EXISTS questions (
 );
 CREATE INDEX IF NOT EXISTS idx_questions_article ON questions(article_id);
 CREATE INDEX IF NOT EXISTS idx_questions_section ON questions(section, difficulty);
+CREATE INDEX IF NOT EXISTS idx_questions_lookup ON questions(article_id, type, difficulty);
+CREATE INDEX IF NOT EXISTS idx_questions_section_type ON questions(section, type, difficulty);
 
 CREATE TABLE IF NOT EXISTS users (
   id              TEXT PRIMARY KEY,
@@ -161,7 +171,31 @@ CREATE INDEX IF NOT EXISTS idx_quiz_sessions_user ON quiz_sessions(user_id);
 const txClient = new AsyncLocalStorage();
 const conn = () => txClient.getStore() ?? pool;
 
-export const query = (text, params) => conn().query(text, params);
+export const dbMetrics = {
+  totalQueries: 0,
+  slowQueries: 0,
+  connectionErrors: 0,
+};
+
+const SLOW_QUERY_THRESHOLD_MS = 150;
+
+export const query = async (text, params) => {
+  dbMetrics.totalQueries++;
+  const start = performance.now();
+  try {
+    const result = await conn().query(text, params);
+    const duration = performance.now() - start;
+    if (duration > SLOW_QUERY_THRESHOLD_MS) {
+      dbMetrics.slowQueries++;
+      const querySnippet = typeof text === 'string' ? text.slice(0, 80).replace(/\s+/g, ' ').trim() : 'query';
+      console.warn(`[db:slow] ${Math.round(duration)}ms - ${querySnippet}...`);
+    }
+    return result;
+  } catch (err) {
+    dbMetrics.connectionErrors++;
+    throw err;
+  }
+};
 export const one = async (text, params) => (await query(text, params)).rows[0];
 export const all = async (text, params) => (await query(text, params)).rows;
 export const run = async (text, params) => (await query(text, params)).rowCount;

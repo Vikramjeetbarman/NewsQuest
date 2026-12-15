@@ -32,6 +32,18 @@ export async function verifyAgainstDummy(pw) {
   return false;
 }
 
+const userCache = new Map();
+const USER_CACHE_TTL = 30_000;
+
+export function invalidateUserCache(userIdOrToken) {
+  if (!userIdOrToken) return userCache.clear();
+  for (const [hash, entry] of userCache.entries()) {
+    if (entry.user?.id === userIdOrToken || hash === userIdOrToken) {
+      userCache.delete(hash);
+    }
+  }
+}
+
 export async function createSession(res, userId) {
   const token = crypto.randomBytes(32).toString('base64url');
   const expires = Date.now() + SESSION_MS;
@@ -47,18 +59,33 @@ export async function createSession(res, userId) {
 
 export async function destroySession(req, res) {
   const token = req.cookies?.[COOKIE];
-  if (token) await run('DELETE FROM sessions WHERE token_hash = $1', [sha256(token)]);
+  if (token) {
+    const hash = sha256(token);
+    userCache.delete(hash);
+    await run('DELETE FROM sessions WHERE token_hash = $1', [hash]);
+  }
   res.clearCookie(COOKIE, { path: '/', httpOnly: true, sameSite: 'lax', secure: config.cookieSecure });
 }
 
 export const attachUser = asyncH(async (req, _res, next) => {
   const token = req.cookies?.[COOKIE];
   if (typeof token === 'string' && token.length >= 20 && token.length <= 100) {
+    const hash = sha256(token);
+    const cached = userCache.get(hash);
+    const now = Date.now();
+    if (cached && now - cached.cachedAt < USER_CACHE_TTL) {
+      req.user = cached.user;
+      return next();
+    }
     const row = await one(
-      'SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = $1 AND s.expires_at > $2',
-      [sha256(token), Date.now()],
+      'SELECT u.id, u.username, u.display_name, u.is_guest, u.avatar, u.xp, u.coins, u.streak, u.best_streak, u.last_active_day, u.stats, u.created_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = $1 AND s.expires_at > $2 LIMIT 1',
+      [hash, now],
     );
-    if (row) req.user = row;
+    if (row) {
+      req.user = row;
+      if (userCache.size > 500) userCache.clear();
+      userCache.set(hash, { user: row, cachedAt: now });
+    }
   }
   next();
 });

@@ -216,28 +216,46 @@ export function NewsPage() {
   useEffect(() => setSearch(q), [q]);
 
   useEffect(() => {
+    const ac = new AbortController();
     setDigest(null);
-    if (q) return;
-    api.digest(section ?? 'all').then(setDigest, (e) => setError(e.message));
-  }, [section, q, newsVersion]);
-
-  useEffect(() => {
     setItems(null);
-    api.news({ section: section ?? undefined, q: q || undefined, limit: 24 }).then(
-      (r) => {
+    setError(null);
+
+    if (!q) {
+      api
+        .digest(section ?? 'all', { signal: ac.signal })
+        .then(setDigest)
+        .catch((e: unknown) => {
+          if (e instanceof DOMException && e.name === 'AbortError') return;
+          if (e instanceof Error) setError(e.message);
+        });
+    }
+
+    api
+      .news({ section: section ?? undefined, q: q || undefined, limit: 24 }, { signal: ac.signal })
+      .then((r) => {
         setItems(r.items);
         setTotal(r.total);
-      },
-      (e) => setError(e.message),
-    );
+      })
+      .catch((e: unknown) => {
+        if (e instanceof DOMException && e.name === 'AbortError') return;
+        if (e instanceof Error) setError(e.message);
+      });
+
+    return () => ac.abort();
   }, [section, q, newsVersion]);
 
   const loadMore = async () => {
-    if (!items) return;
+    if (!items || loadingMore) return;
     setLoadingMore(true);
     try {
       const r = await api.news({ section: section ?? undefined, q: q || undefined, limit: 24, offset: items.length });
-      setItems([...items, ...r.items]);
+      const existingIds = new Set(items.map((i) => i.id));
+      const fresh = r.items.filter((i) => !existingIds.has(i.id));
+      setItems([...items, ...fresh]);
+      setTotal(r.total);
+    } catch (e: unknown) {
+      if (e instanceof Error) setError(e.message);
     } finally {
       setLoadingMore(false);
     }

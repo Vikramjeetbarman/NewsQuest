@@ -58,7 +58,12 @@ export function ProfilePage() {
 
   useEffect(() => {
     if (!user) return;
-    api.profile().then(setP, (e) => toast((e as Error).message, 'error'));
+    const ac = new AbortController();
+    api.profile({ signal: ac.signal }).then(setP, (e) => {
+      if (e instanceof DOMException && e.name === 'AbortError') return;
+      toast((e as Error).message, 'error');
+    });
+    return () => ac.abort();
   }, [user?.id, user?.xp]);
 
   if (!authLoading && !user)

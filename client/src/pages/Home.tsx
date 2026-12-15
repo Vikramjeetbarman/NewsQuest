@@ -66,12 +66,32 @@ export function HomePage() {
   const [daily, setDaily] = useState<DailyStatus | null>(null);
 
   useEffect(() => {
-    api.news({ limit: 7 }).then((r) => setLatest(r.items), () => setLatest([]));
-    api.trending().then(setTrending, () => {});
+    const ac = new AbortController();
+    api
+      .news({ limit: 7 }, { signal: ac.signal })
+      .then((r) => setLatest(r.items))
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setLatest([]);
+      });
+    api
+      .trending({ signal: ac.signal })
+      .then(setTrending)
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+      });
+    return () => ac.abort();
   }, [newsVersion]);
 
   useEffect(() => {
-    api.daily().then(setDaily, () => {});
+    const ac = new AbortController();
+    api
+      .daily({ signal: ac.signal })
+      .then(setDaily)
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+      });
+    return () => ac.abort();
   }, [user?.id]);
 
   const totalArticles = meta?.sections.reduce((s, x) => s + x.articles, 0) ?? 0;

@@ -24,9 +24,12 @@ export function SourcesPage() {
   const [data, setData] = useState<{ feeds: FeedInfo[]; status: PipelineStatus } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(() => api.sources().then(setData, () => {}), []);
+  const load = useCallback((signal?: AbortSignal) => api.sources({ signal }).then(setData, () => {}), []);
+
   useEffect(() => {
-    void load();
+    const ac = new AbortController();
+    void load(ac.signal);
+    return () => ac.abort();
   }, [load, newsVersion]);
 
   const status = liveStatus ?? data?.status;

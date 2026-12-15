@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { api } from '../lib/api';
+import { api, invalidateClientCache } from '../lib/api';
 import type { Meta, PipelineStatus, SectionKey } from '../lib/types';
 
 export interface NewsEvent {
@@ -69,8 +69,12 @@ export function LiveProvider({ children }: { children: ReactNode }) {
         try {
           const d = JSON.parse((ev as MessageEvent).data);
           setLastNews({ ...d, at: Date.now() });
-          setNewsVersion((v) => v + 1);
-          void refreshMeta();
+          if (d.added > 0) {
+            invalidateClientCache('GET:/news');
+            invalidateClientCache('GET:/sections');
+            setNewsVersion((v) => v + 1);
+            void refreshMeta();
+          }
         } catch {
         }
       });

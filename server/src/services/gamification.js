@@ -164,7 +164,10 @@ export async function evaluateAchievements(userId) {
   const have = new Set((await all('SELECT achievement_id FROM user_achievements WHERE user_id = $1', [userId])).map((r) => r.achievement_id));
   const unlocked = [];
   for (let pass = 0; pass < 3; pass++) {
-    const u = await one('SELECT * FROM users WHERE id = $1', [userId]);
+    const u = await one(
+      'SELECT id, username, display_name, is_guest, avatar, xp, coins, streak, best_streak, last_active_day, stats, created_at FROM users WHERE id = $1',
+      [userId],
+    );
     const counts = await one(
       `SELECT (SELECT COUNT(*) FROM saved_questions WHERE user_id = $1) AS saved,
               (SELECT COUNT(*) FROM saved_questions WHERE user_id = $1 AND mastered = 1) AS mastered,

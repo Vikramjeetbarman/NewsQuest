@@ -17,11 +17,14 @@ const ARTICLE_COLS = [
   'published_at', 'fetched_at', 'summary', 'keywords', 'entities', 'is_demo',
 ];
 
+import { invalidateEngineCache } from '../quiz/engine.js';
+
 const corpusText = (a) => `${a.title} ${a.description} ${a.content || ''}`;
 
 export async function rebuildCorpus() {
   corpusReset();
-  for (const r of await all('SELECT id, title, description, content FROM articles')) corpusAdd(corpusText(r), r.id);
+  const rows = await all('SELECT id, title, description FROM articles ORDER BY published_at DESC LIMIT 300');
+  for (const r of rows) corpusAdd(corpusText(r), r.id);
 }
 
 export async function ingest(items, { isDemo = false } = {}) {
@@ -37,6 +40,7 @@ export async function ingest(items, { isDemo = false } = {}) {
   const fresh = items.filter((it) => !ids.has(it.id) && !titles.has(it.titleKey));
   if (!fresh.length) return [];
   fresh.forEach((it) => corpusAdd(corpusText(it), it.id));
+  invalidateEngineCache();
   const now = Date.now();
   const rows = fresh.map((it) => {
     const an = analyzeArticle(it);
@@ -176,10 +180,13 @@ export async function startScheduler() {
 
 const inflight = new Map();
 
+const ARTICLE_LOAD_COLS =
+  'id, source, section, feed_id, title, title_key, link, description, content, image, author, published_at, fetched_at, summary, keywords, entities, is_demo, deep, ai';
+
 export function deepenArticle(id) {
   if (inflight.has(id)) return inflight.get(id);
   const p = (async () => {
-    const row = await one('SELECT * FROM articles WHERE id = $1', [id]);
+    const row = await one(`SELECT ${ARTICLE_LOAD_COLS} FROM articles WHERE id = $1`, [id]);
     if (!row) throw new HttpError(404, 'Article not found');
     if (row.is_demo) throw new HttpError(400, 'Archive stories already include their full text');
     if (row.deep) return rowToArticle(row);
@@ -200,7 +207,7 @@ export function deepenArticle(id) {
       await run("DELETE FROM questions WHERE article_id = $1 AND origin = 'engine' AND type != 'match'", [id]);
     });
     await generateFor([id], { isDemo: false });
-    return rowToArticle(await one('SELECT * FROM articles WHERE id = $1', [id]));
+    return rowToArticle(await one(`SELECT ${ARTICLE_LOAD_COLS} FROM articles WHERE id = $1`, [id]));
   })().finally(() => inflight.delete(id));
   inflight.set(id, p);
   return p;
@@ -214,16 +221,46 @@ async function deepenInBackground(ids) {
   }
 }
 
+const inflightAi = new Map();
+
 export async function enhanceWithAI(id) {
-  const row = await one('SELECT * FROM articles WHERE id = $1', [id]);
-  if (!row) throw new HttpError(404, 'Article not found');
-  if (!aiEnabled()) throw new HttpError(400, 'AI enhancement is not configured on this server');
-  const a = rowToArticle(row);
-  const out = await aiEnhance(a);
-  if (out.tldr) {
-    const summary = { ...a.summary, tldr: out.tldr, points: out.points.length ? out.points : a.summary.points, ai: true };
-    await run('UPDATE articles SET summary = $1, ai = 1 WHERE id = $2', [JSON.stringify(summary), id]);
+  if (inflightAi.has(id)) {
+    return inflightAi.get(id);
   }
-  const added = await saveQuestions(out.questions, 'ai');
-  return { added, article: rowToArticle(await one('SELECT * FROM articles WHERE id = $1', [id])) };
+  const job = (async () => {
+    const row = await one(
+      'SELECT id, source, section, feed_id, title, title_key, link, description, content, image, author, published_at, fetched_at, summary, keywords, entities, is_demo, deep, ai FROM articles WHERE id = $1',
+      [id],
+    );
+    if (!row) throw new HttpError(404, 'Article not found');
+    if (!aiEnabled()) throw new HttpError(400, 'AI enhancement is not configured on this server');
+
+    const a = rowToArticle(row);
+    // Reuse existing AI questions and summary if already generated
+    if (a.ai) {
+      const existingQs = await all('SELECT id FROM questions WHERE article_id = $1 AND origin = $2 LIMIT 1', [id, 'ai']);
+      if (existingQs.length > 0) {
+        return { added: 0, article: a, cached: true };
+      }
+    }
+
+    const out = await aiEnhance(a);
+    if (out.tldr) {
+      const summary = { ...a.summary, tldr: out.tldr, points: out.points.length ? out.points : a.summary.points, ai: true };
+      await run('UPDATE articles SET summary = $1, ai = 1 WHERE id = $2', [JSON.stringify(summary), id]);
+    }
+    const added = await saveQuestions(out.questions, 'ai');
+    const updated = await one(
+      'SELECT id, source, section, feed_id, title, title_key, link, description, content, image, author, published_at, fetched_at, summary, keywords, entities, is_demo, deep, ai FROM articles WHERE id = $1',
+      [id],
+    );
+    return { added, article: rowToArticle(updated) };
+  })();
+
+  inflightAi.set(id, job);
+  try {
+    return await job;
+  } finally {
+    inflightAi.delete(id);
+  }
 }

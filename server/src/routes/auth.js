@@ -28,7 +28,7 @@ authRouter.post(
   asyncH(async (req, res) => {
     const { username, password } = readCreds(req.body);
     const displayName = vStr(req.body?.displayName, { name: 'Display name', min: 1, max: 32, optional: true }) || username;
-    if (await one('SELECT 1 FROM users WHERE lower(username) = lower($1)', [username])) throw new HttpError(409, 'That username is taken');
+    if (await one('SELECT 1 FROM users WHERE lower(username) = lower($1) LIMIT 1', [username])) throw new HttpError(409, 'That username is taken');
     const passwordHash = await hashPassword(password);
     let user;
     try {
@@ -60,7 +60,7 @@ authRouter.post(
   limiter,
   asyncH(async (req, res) => {
     const { username, password } = readCreds(req.body);
-    const user = await one('SELECT * FROM users WHERE lower(username) = lower($1) AND is_guest = 0', [username]);
+    const user = await one('SELECT id, username, display_name, password_hash, is_guest, avatar, xp, coins, streak, best_streak, last_active_day, stats, created_at FROM users WHERE lower(username) = lower($1) AND is_guest = 0 LIMIT 1', [username]);
     const ok = user ? await verifyPassword(password, user.password_hash) : await verifyAgainstDummy(password);
     if (!ok) throw new HttpError(401, 'Invalid username or password');
     await createSession(res, user.id);

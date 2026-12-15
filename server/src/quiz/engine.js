@@ -115,6 +115,28 @@ export function saveQuestions(qs, origin = 'engine') {
 export const ARTICLE_META_COLS =
   'id, source, section, feed_id, title, title_key, link, description, image, author, published_at, fetched_at, summary, keywords, entities, is_demo, deep, ai';
 
+let cachedContext = null;
+export function invalidateEngineCache() {
+  cachedContext = null;
+}
+
+async function getContextArticles(isDemo) {
+  const scopeKey = isDemo === null ? 'all' : isDemo ? 'demo' : 'live';
+  const now = Date.now();
+  if (cachedContext && cachedContext.scope === scopeKey && now - cachedContext.at < 2 * 60_000) {
+    return cachedContext.articles;
+  }
+  const contextScope = isDemo === null ? '' : ' WHERE is_demo = $1';
+  const contextArgs = isDemo === null ? [] : [isDemo ? 1 : 0];
+  const contextRows = await all(
+    `SELECT id, source, section, title, link, published_at, keywords, entities FROM articles${contextScope} ORDER BY published_at DESC LIMIT 120`,
+    contextArgs,
+  );
+  const articles = contextRows.map(rowToArticle);
+  cachedContext = { scope: scopeKey, at: now, articles };
+  return articles;
+}
+
 export async function generateFor(articleIds, { isDemo = null } = {}) {
   const targetScope = isDemo === null ? '' : ' AND is_demo = $2';
   const targetArgs = isDemo === null ? [articleIds] : [articleIds, isDemo ? 1 : 0];
@@ -122,13 +144,7 @@ export async function generateFor(articleIds, { isDemo = null } = {}) {
     `SELECT ${ARTICLE_META_COLS}, content FROM articles WHERE id = ANY($1)${targetScope}`,
     targetArgs,
   );
-  const contextScope = isDemo === null ? '' : ' WHERE is_demo = $1';
-  const contextArgs = isDemo === null ? [] : [isDemo ? 1 : 0];
-  const contextRows = await all(
-    `SELECT id, source, section, title, link, published_at, keywords, entities FROM articles${contextScope}`,
-    contextArgs,
-  );
-  const articles = contextRows.map(rowToArticle);
+  const articles = await getContextArticles(isDemo);
   const targets = targetRows.map(rowToArticle);
   const pools = buildPools(articles);
   const qs = [];

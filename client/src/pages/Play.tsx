@@ -391,7 +391,7 @@ export function PlayPage() {
 
   useEffect(() => {
     if (!view || summary) return;
-    const t = window.setInterval(() => setNow(Date.now()), 100);
+    const t = window.setInterval(() => setNow(Date.now()), 250);
     return () => window.clearInterval(t);
   }, [view, summary]);
 

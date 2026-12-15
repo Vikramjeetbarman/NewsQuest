@@ -34,6 +34,29 @@ app.use(
 
 app.use(express.json({ limit: '100kb' }));
 app.use(cookieParser());
+
+app.use((req, res, next) => {
+  const start = performance.now();
+  let bytes = 0;
+  const originalJson = res.json.bind(res);
+  res.json = (body) => {
+    try {
+      bytes = Buffer.byteLength(JSON.stringify(body), 'utf8');
+    } catch {}
+    return originalJson(body);
+  };
+  res.on('finish', () => {
+    if (req.path.startsWith('/api') && req.path !== '/api/stream') {
+      const duration = Math.round(performance.now() - start);
+      const sizeStr = bytes > 1024 ? `${(bytes / 1024).toFixed(1)}KB` : `${bytes}B`;
+      if (duration > 150 || !config.isProd) {
+        console.log(`[api] ${req.method} ${req.originalUrl} ${res.statusCode} - ${duration}ms - ${sizeStr}`);
+      }
+    }
+  });
+  next();
+});
+
 app.use(attachUser);
 
 app.use('/api', (req, res, next) => {

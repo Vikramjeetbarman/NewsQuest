@@ -12,7 +12,7 @@ import { SectionBadge, SourceBadge, Spinner, sectionLabel } from './ui';
 
 const PAGES = 5;
 const ROTATE_MS = 7000;
-const TICK_MS = 100;
+const TICK_MS = 250;
 const EXIT_S = 0.25;
 const PRINT_S = 0.85;
 const EASE = [0.65, 0, 0.35, 1] as const;

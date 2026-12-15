@@ -151,15 +151,18 @@ export function VaultPage() {
 
   useEffect(() => {
     if (!user) return;
-    let alive = true;
+    const ac = new AbortController();
     setLoading(true);
     api
-      .vault(filters)
-      .then((d) => alive && setData(d))
-      .catch(() => alive && setData({ items: [], total: 0, mastered: 0 }))
-      .finally(() => alive && setLoading(false));
+      .vault(filters, { signal: ac.signal })
+      .then((d) => setData(d))
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setData({ items: [], total: 0, mastered: 0 });
+      })
+      .finally(() => setLoading(false));
     return () => {
-      alive = false;
+      ac.abort();
     };
   }, [user?.id, filters]);
 

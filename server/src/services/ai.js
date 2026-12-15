@@ -58,17 +58,32 @@ export async function aiEnhance(article) {
       },
     ],
   };
+
   let res;
-  try {
-    res = await fetch(`${config.ai.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.ai.apiKey}` },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(60_000),
-    });
-  } catch (err) {
-    throw new HttpError(502, `AI provider unreachable: ${err.cause?.code || err.message}`);
+  const maxRetries = 2;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      res = await fetch(`${config.ai.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.ai.apiKey}` },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(60_000),
+      });
+      if (res.ok) break;
+      if ((res.status === 429 || res.status >= 500) && attempt < maxRetries) {
+        await new Promise((r) => setTimeout(r, 1000 * Math.pow(2, attempt)));
+        continue;
+      }
+      break;
+    } catch (err) {
+      if (attempt < maxRetries) {
+        await new Promise((r) => setTimeout(r, 1000 * Math.pow(2, attempt)));
+        continue;
+      }
+      throw new HttpError(502, `AI provider unreachable: ${err.cause?.code || err.message}`);
+    }
   }
+
   if (!res.ok) throw new HttpError(502, `AI provider responded with HTTP ${res.status}`);
   const data = await res.json().catch(() => null);
   let parsed = null;

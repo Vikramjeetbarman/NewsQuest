@@ -9,7 +9,14 @@ export function Ticker() {
   const [items, setItems] = useState<{ id: string; title: string; section: SectionKey }[]>([]);
 
   useEffect(() => {
-    api.ticker().then((r) => setItems(r.items), () => {});
+    const ac = new AbortController();
+    api
+      .ticker({ signal: ac.signal })
+      .then((r) => setItems(r.items))
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+      });
+    return () => ac.abort();
   }, [newsVersion]);
 
   if (!items.length) return null;

@@ -28,14 +28,40 @@ const TTL = 2 * 3_600_000;
 const GRACE_MS = 2500;
 const sessions = new Map();
 
+const QUESTION_LOAD_COLS =
+  'id, article_id, section, type, difficulty, prompt, options, answer, explanation, extra, origin';
+
+async function loadQuestions(ids) {
+  if (!ids.length) return [];
+  const rows = await all(`SELECT ${QUESTION_LOAD_COLS} FROM questions WHERE id = ANY($1)`, [ids]);
+  const byId = new Map(rows.map(rowToQuestion).map((q) => [q.id, q]));
+  return ids.map((id) => byId.get(id)).filter(Boolean);
+}
+
+function serializeSession(s) {
+  // Store compact question IDs instead of heavy duplicate question JSON objects
+  const compact = {
+    ...s,
+    questions: Array.isArray(s.questions)
+      ? s.questions.map((q) => (typeof q === 'string' ? q : q.id))
+      : [],
+  };
+  return JSON.stringify(compact);
+}
+
 const saveSql = `INSERT INTO quiz_sessions (id, user_id, data, touched) VALUES ($1, $2, $3, $4)
   ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, touched = EXCLUDED.touched`;
-const persist = (s) => run(saveSql, [s.id, s.userId, JSON.stringify(s), s.touched]);
+const persist = (s) => run(saveSql, [s.id, s.userId, serializeSession(s), s.touched]);
 
 await run('DELETE FROM quiz_sessions WHERE touched < $1', [Date.now() - TTL]);
-for (const r of await all('SELECT data FROM quiz_sessions')) {
+for (const r of await all('SELECT data FROM quiz_sessions LIMIT 100')) {
   const s = parseJSON(r.data, null);
-  if (s?.id) sessions.set(s.id, s);
+  if (s?.id) {
+    if (s.questions && s.questions.length && typeof s.questions[0] === 'string') {
+      s.questions = await loadQuestions(s.questions);
+    }
+    sessions.set(s.id, s);
+  }
 }
 
 setInterval(() => {
@@ -70,7 +96,7 @@ async function candidateRows({ sections, difficulties, types, articleId }, userI
   const rows = await all(
     `SELECT q.id, q.article_id, q.type, q.difficulty, ${seen} AS seen
     FROM questions q JOIN articles a ON a.id = q.article_id WHERE ${where.join(' AND ')}
-    ORDER BY a.published_at DESC, q.id LIMIT 1500`,
+    ORDER BY a.published_at DESC, q.id LIMIT 250`,
     args,
   );
   return rows.map((r) => ({
@@ -80,13 +106,6 @@ async function candidateRows({ sections, difficulties, types, articleId }, userI
     difficulty: r.difficulty,
     seen: r.seen,
   }));
-}
-
-async function loadQuestions(ids) {
-  if (!ids.length) return [];
-  const rows = await all('SELECT * FROM questions WHERE id = ANY($1)', [ids]);
-  const byId = new Map(rows.map(rowToQuestion).map((q) => [q.id, q]));
-  return ids.map((id) => byId.get(id)).filter(Boolean);
 }
 
 async function pickQuestions(userId, filters, count, { perArticle = 2, rand = Math.random } = {}) {
@@ -329,7 +348,6 @@ async function answer(sid, user, { questionId, choice }) {
   s.log.push({ questionId: q.id, choice, correct, timeMs, timedOut });
 
   const before = levelInfo(user.xp);
-  const current = await touchStreak(user.id);
   await run(
     `INSERT INTO answers (user_id, question_id, section, difficulty, type, correct, time_ms, day, created_at)
     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
@@ -507,14 +525,19 @@ export function isPendingInQuiz(userId, questionId) {
 }
 
 export async function findQuestionForUser(userId, questionId) {
-  const row = await one('SELECT * FROM questions WHERE id = $1', [questionId]);
+  const row = await one(`SELECT ${QUESTION_LOAD_COLS} FROM questions WHERE id = $1`, [questionId]);
   if (row) return rowToQuestion(row);
   for (const s of sessions.values()) if (s.userId === userId) for (const q of s.questions) if (q.id === questionId) return q;
   return null;
 }
 
-export async function  catalog() {
+let catalogCache = null;
+export async function catalog() {
   const scope = demoScope();
+  const now = Date.now();
+  if (catalogCache && catalogCache.scope === scope && now - catalogCache.at < 60_000) {
+    return catalogCache.data;
+  }
   const rows = await all(
     `SELECT q.section, q.type, q.difficulty, COUNT(*) AS n FROM questions q JOIN articles a ON a.id = q.article_id
     WHERE a.is_demo = $1 GROUP BY q.section, q.type, q.difficulty`,
@@ -525,7 +548,7 @@ export async function  catalog() {
     for (const r of rows) m[r[key]] = (m[r[key]] || 0) + r.n;
     return m;
   };
-  return {
+  const data = {
     total: rows.reduce((a, r) => a + r.n, 0),
     bySection: sum('section'),
     byType: sum('type'),
@@ -536,4 +559,6 @@ export async function  catalog() {
     difficulties: DIFFICULTIES,
     powerups: POWERUPS,
   };
+  catalogCache = { scope, at: now, data };
+  return data;
 }

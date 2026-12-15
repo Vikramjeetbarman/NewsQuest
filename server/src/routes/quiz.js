@@ -130,7 +130,13 @@ quizRouter.get(
     if (difficulty) where.push(`difficulty = ${p(difficulty)}`);
     if (type) where.push(`type = ${p(type)}`);
     if (req.query.mastered === '1' || req.query.mastered === '0') where.push(`mastered = ${p(Number(req.query.mastered))}`);
-    const rows = await all(`SELECT * FROM saved_questions WHERE ${where.join(' AND ')} ORDER BY saved_at DESC LIMIT 1000`, args);
+    const limit = vInt(req.query.limit, { min: 1, max: 200, def: 50 });
+    const offset = vInt(req.query.offset, { min: 0, max: 5000, def: 0 });
+    const rows = await all(
+      `SELECT user_id, question_id, snapshot, section, difficulty, type, note, mastered, attempts, correct, saved_at
+      FROM saved_questions WHERE ${where.join(' AND ')} ORDER BY saved_at DESC LIMIT ${p(limit)} OFFSET ${p(offset)}`,
+      args,
+    );
     const counts = await one('SELECT COUNT(*) AS total, SUM(mastered) AS mastered FROM saved_questions WHERE user_id = $1', [req.user.id]);
     res.json({ items: rows.map(vaultRow), total: counts.total, mastered: counts.mastered || 0 });
   }),
@@ -194,7 +200,12 @@ quizRouter.get(
   requireUser,
   asyncH(async (req, res) => {
     const format = vEnum(req.query.format, ['csv', 'json'], 'json');
-    const items = (await all('SELECT * FROM saved_questions WHERE user_id = $1 ORDER BY saved_at DESC', [req.user.id])).map(vaultRow);
+    const items = (
+      await all(
+        'SELECT user_id, question_id, snapshot, section, difficulty, type, note, mastered, attempts, correct, saved_at FROM saved_questions WHERE user_id = $1 ORDER BY saved_at DESC LIMIT 1000',
+        [req.user.id],
+      )
+    ).map(vaultRow);
     const stamp = dayKey();
     if (format === 'json') {
       res.set('Content-Disposition', `attachment; filename="newsquest-vault-${stamp}.json"`);
@@ -242,7 +253,7 @@ quizRouter.get(
       all('SELECT type, COUNT(*) AS total, SUM(correct) AS correct FROM answers WHERE user_id = $1 GROUP BY type', [uid]),
       all('SELECT difficulty, COUNT(*) AS total, SUM(correct) AS correct FROM answers WHERE user_id = $1 GROUP BY difficulty', [uid]),
       all('SELECT day, COUNT(*) AS n, SUM(correct) AS correct FROM answers WHERE user_id = $1 AND created_at > $2 GROUP BY day', [uid, since]),
-      all('SELECT * FROM attempts WHERE user_id = $1 AND total > 0 ORDER BY created_at DESC LIMIT 12', [uid]),
+      all('SELECT id, mode, label, total, correct, xp, coins, max_combo, duration_ms, created_at FROM attempts WHERE user_id = $1 AND total > 0 ORDER BY created_at DESC LIMIT 12', [uid]),
       all('SELECT achievement_id, unlocked_at FROM user_achievements WHERE user_id = $1', [uid]),
       one('SELECT COUNT(*) AS total, SUM(mastered) AS mastered FROM saved_questions WHERE user_id = $1', [uid]),
       all('SELECT question_id, snapshot, section, mastered, saved_at FROM saved_questions WHERE user_id = $1 ORDER BY saved_at DESC LIMIT 5', [uid]),
