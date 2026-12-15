@@ -1,4 +1,4 @@
-package com.newsquest.app;
+package com.newsquest.exam;
 
 import android.os.Build;
 import android.os.Bundle;

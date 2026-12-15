@@ -18,7 +18,7 @@ All production files are built and stored in the workspace:
   - `client/android/keystore.properties`
 
 ### Build Metadata
-- **Package / Application ID:** `com.newsquest.app`
+- **Package / Application ID:** `com.newsquest.exam`
 - **Version Code:** `1` (increment in `client/android/app/build.gradle` before every new Play Store release)
 - **Version Name:** `1.0.0`
 - **Min SDK:** Android 8.0 (`API 26`)
