@@ -9,6 +9,7 @@ import {
   finishLocalQuiz,
   getAccountProfiles,
   getArticleDetail,
+  getAvailableNewsDates,
   getCatalog,
   getCurrentUser,
   getDailyStatus,
@@ -77,11 +78,12 @@ export const api = {
   importBackup: (jsonText: string) => importBackupJson(jsonText).then((user) => ({ user })),
 
   meta: (_opts?: RequestOptions) => getMeta(),
-  news: (o: { section?: SectionKey; source?: SourceKey; q?: string; limit?: number; offset?: number } = {}, _opts?: RequestOptions) =>
+  newsDates: (section?: SectionKey) => getAvailableNewsDates(section),
+  news: (o: { section?: SectionKey; source?: SourceKey; q?: string; day?: string; limit?: number; offset?: number } = {}, _opts?: RequestOptions) =>
     getNews(o),
   ticker: (_opts?: RequestOptions) => getTicker(),
   trending: (_opts?: RequestOptions) => getTrending(),
-  digest: (section: SectionKey | 'all', _opts?: RequestOptions) => getDigest(section),
+  digest: (section: SectionKey | 'all', _opts?: RequestOptions, day?: string) => getDigest(section, day),
   article: (id: string, _opts?: RequestOptions) => getArticleDetail(id),
   markRead: (id: string) => markArticleRead(id),
   deepRead: (id: string) => deepReadArticle(id),
@@ -100,6 +102,7 @@ export const api = {
     types?: string[];
     count?: number;
     articleId?: string;
+    day?: string;
     questionIds?: string[];
   }) => startLocalQuiz(o),
   answer: (sid: string, questionId: string, choice: number) => answerLocalQuestion(sid, questionId, choice),

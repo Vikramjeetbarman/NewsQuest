@@ -483,7 +483,21 @@ export async function getMeta(): Promise<Meta> {
   };
 }
 
-export async function getNews(o: { section?: SectionKey; source?: SourceKey; q?: string; limit?: number; offset?: number } = {}) {
+export async function getAvailableNewsDates(section?: SectionKey): Promise<{ day: string; count: number }[]> {
+  await initLocalApp();
+  const { articles } = activeScope();
+  const counts = new Map<string, number>();
+  for (const a of articles) {
+    if (section && a.section !== section) continue;
+    const d = dayKey(a.publishedAt);
+    counts.set(d, (counts.get(d) || 0) + 1);
+  }
+  return [...counts.entries()]
+    .sort((a, b) => (a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0))
+    .map(([day, count]) => ({ day, count }));
+}
+
+export async function getNews(o: { section?: SectionKey; source?: SourceKey; q?: string; day?: string; limit?: number; offset?: number } = {}) {
   await initLocalApp();
   const { articles, questions } = activeScope();
   const counts = questionCountsMap(questions);
@@ -491,6 +505,7 @@ export async function getNews(o: { section?: SectionKey; source?: SourceKey; q?:
   const filtered = articles.filter((a) => {
     if (o.section && a.section !== o.section) return false;
     if (o.source && a.source !== o.source) return false;
+    if (o.day && dayKey(a.publishedAt) !== o.day) return false;
     if (needle && !a.title.toLowerCase().includes(needle) && !a.description.toLowerCase().includes(needle)) return false;
     return true;
   });
@@ -545,10 +560,11 @@ export async function getTrending(): Promise<Trending> {
   return { topics: list, stories: stories.map((a) => toCard(a, counts)) };
 }
 
-export async function getDigest(section: SectionKey | 'all'): Promise<Digest> {
+export async function getDigest(section: SectionKey | 'all', day?: string): Promise<Digest> {
   await initLocalApp();
   const { articles } = activeScope();
-  const rows = section === 'all' ? articles.slice(0, 80) : articles.filter((a) => a.section === section).slice(0, 60);
+  const base = day ? articles.filter((a) => dayKey(a.publishedAt) === day) : articles;
+  const rows = section === 'all' ? base.slice(0, 80) : base.filter((a) => a.section === section).slice(0, 60);
   return { section, generatedAt: Date.now(), ...(buildDigest(rows) as Omit<Digest, 'section' | 'generatedAt'>) };
 }
 
@@ -618,7 +634,7 @@ export async function markArticleRead(articleId: string): Promise<{ ok: true; ac
 
 export async function deepReadArticle(articleId: string): Promise<{ ok: true; achievements: Achievement[] }> {
   const base = getConfiguredApiBase();
-  if (base === null) throw new Error('Connect a NewsQuest server URL in Sources to use Deep Read.');
+  if (base === null) throw new Error('Please check your internet connection to use Deep Read.');
   const res = await fetch(`${base}/api/articles/${encodeURIComponent(articleId)}/deep`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -648,7 +664,7 @@ export async function deepReadArticle(articleId: string): Promise<{ ok: true; ac
 
 export async function aiEnhanceArticle(articleId: string): Promise<{ ok: true; added: number }> {
   const base = getConfiguredApiBase();
-  if (base === null) throw new Error('Connect a NewsQuest server URL in Sources to generate AI questions.');
+  if (base === null) throw new Error('Please check your internet connection to generate AI questions.');
   const res = await fetch(`${base}/api/articles/${encodeURIComponent(articleId)}/ai`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -962,7 +978,7 @@ export async function getDailyStatus(): Promise<DailyStatus> {
 
 async function pickQuizQuestions(
   userId: string | null,
-  filters: { sections?: SectionKey[]; difficulties?: Difficulty[]; types?: string[]; articleId?: string },
+  filters: { sections?: SectionKey[]; difficulties?: Difficulty[]; types?: string[]; articleId?: string; day?: string },
   count: number,
   perArticle = 2,
 ): Promise<EngineQuestion[]> {
@@ -976,6 +992,10 @@ async function pickQuizQuestions(
   const candidates = questions
     .filter((q) => {
       if (filters.articleId && q.articleId !== filters.articleId) return false;
+      if (filters.day) {
+        const pub = pubMap.get(q.articleId);
+        if (!pub || dayKey(pub) !== filters.day) return false;
+      }
       if (secSet && !secSet.has(q.section)) return false;
       if (diffSet && !diffSet.has(q.difficulty)) return false;
       if (typeSet && !typeSet.has(q.type)) return false;
@@ -1092,6 +1112,7 @@ export async function startLocalQuiz(o: {
   types?: string[];
   count?: number;
   articleId?: string;
+  day?: string;
   questionIds?: string[];
 }): Promise<QuizView> {
   await initLocalApp();
@@ -1123,7 +1144,9 @@ export async function startLocalQuiz(o: {
   } else {
     const count = o.mode === 'blitz' ? 60 : o.mode === 'survival' ? 80 : o.count || 10;
     questions = await pickQuizQuestions(user?.id || null, o, count);
-    if (o.sections?.length === 1) label = `${cfg.label} · ${SECTIONS[o.sections[0]]?.label || o.sections[0]}`;
+    if (o.day && o.sections?.length === 1) label = `${SECTIONS[o.sections[0]]?.label || o.sections[0]} · ${o.day}`;
+    else if (o.day) label = `News Quiz · ${o.day}`;
+    else if (o.sections?.length === 1) label = `${cfg.label} · ${SECTIONS[o.sections[0]]?.label || o.sections[0]}`;
   }
 
   if (!questions.length) throw new Error('No questions match those filters yet - try widening your selection.');

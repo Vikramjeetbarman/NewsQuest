@@ -16,10 +16,11 @@ import {
 } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArticleCard, ArticleCardSkeleton } from '../components/ArticleCard';
+import { ArticleCardSkeleton } from '../components/ArticleCard';
 import { WordCloud } from '../components/charts';
 import { FrontPage } from '../components/FrontPage';
 import { StoryArt } from '../components/StoryArt';
+import { SwipeStoryDeck } from '../components/SwipeStoryDeck';
 import { AnimatedNumber, Typewriter, XPBar } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useLive } from '../contexts/LiveContext';
@@ -68,7 +69,7 @@ export function HomePage() {
   useEffect(() => {
     const ac = new AbortController();
     api
-      .news({ limit: 7 }, { signal: ac.signal })
+      .news({ limit: 12 }, { signal: ac.signal })
       .then((r) => setLatest(r.items))
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === 'AbortError') return;
@@ -349,11 +350,13 @@ export function HomePage() {
           </div>
           <Link to="/news" className="btn-subtle">View all <ArrowRight className="h-4 w-4" /></Link>
         </div>
-        <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-          {latest === null
-            ? Array.from({ length: 6 }, (_, i) => <ArticleCardSkeleton key={i} />)
-            : latest.slice(0, 7).map((a, i) => <ArticleCard key={a.id} a={a} index={i} featured={i === 0} />)}
-        </div>
+        {latest === null ? (
+          <div className="mx-auto max-w-2xl">
+            <ArticleCardSkeleton />
+          </div>
+        ) : (
+          <SwipeStoryDeck items={latest} />
+        )}
       </section>
     </div>
   );

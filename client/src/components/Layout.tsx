@@ -18,7 +18,7 @@ function DemoBanner() {
           <Info className="h-3 w-3" /> Offline / Demo Archive
         </span>
         <span className="order-last w-full italic sm:order-none sm:w-auto">
-          Reading from built-in <b className="not-italic">Demo Archive</b>. Connect a NewsQuest server URL or check network to sync live feeds.
+          Reading from built-in <b className="not-italic">Demo Archive</b>. Live stories appear automatically when connected.
         </span>
         <Link to="/sources" className="ml-auto shrink-0 border-2 border-mauve px-2 py-0.5 font-condensed text-[11px] font-semibold uppercase tracking-[0.16em] text-mauve transition hover:bg-mauve hover:text-peach">
           Sources
@@ -50,9 +50,9 @@ export function Layout() {
   return (
     <div className="noise relative flex min-h-screen flex-col">
       <AnimatedBackground />
-      {!immersive && <Ticker />}
       {!immersive && <Masthead />}
       <Navbar compact={immersive} />
+      {!immersive && <Ticker />}
       {!immersive && <DemoBanner />}
       <motion.div
         key={`wipe-${location.pathname}`}

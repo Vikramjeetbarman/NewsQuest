@@ -449,7 +449,7 @@ export function ProfilePage() {
             <Users className="h-4 w-4" /> Switch account
           </Link>
           <Link to="/sources" className="btn-ghost text-xs">
-            <Radio className="h-4 w-4" /> News server
+            <Radio className="h-4 w-4" /> News sources
           </Link>
           <Link to="/privacy" className="btn-ghost text-xs">
             <ShieldCheck className="h-4 w-4" /> Privacy Policy

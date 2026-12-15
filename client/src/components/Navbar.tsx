@@ -251,7 +251,7 @@ export function Navbar({ compact = false }: { compact?: boolean }) {
           >
             <div className="flex flex-col gap-1 p-3">
               {[
-                { to: '/sources', label: 'News sources & server', icon: Radio },
+                { to: '/sources', label: 'News sources', icon: Radio },
                 { to: '/privacy', label: 'Privacy Policy', icon: ShieldCheck },
                 { to: '/login', label: user ? 'Switch local account' : 'Sign in / Create account', icon: LogIn },
               ].map((l) => (

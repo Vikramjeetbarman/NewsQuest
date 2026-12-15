@@ -6,13 +6,12 @@ import {
   Clock,
   Database,
   RefreshCw,
-  Server,
   ShieldAlert,
   WifiOff,
   XCircle,
   type LucideIcon,
 } from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { PageHeader, Skeleton, Spinner, sectionLabel } from '../components/ui';
 import { useLive } from '../contexts/LiveContext';
 import { useToast } from '../contexts/ToastContext';
@@ -31,16 +30,11 @@ const STATUS: Record<FeedInfo['status'], { icon: LucideIcon; cls: string; label:
 export function SourcesPage() {
   const { toast } = useToast();
   const { status: liveStatus, newsVersion, refreshMeta } = useLive();
-  const [data, setData] = useState<{ feeds: FeedInfo[]; status: PipelineStatus; apiBaseUrl: string | null } | null>(null);
-  const [serverInput, setServerInput] = useState('');
+  const [data, setData] = useState<{ feeds: FeedInfo[]; status: PipelineStatus } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(
-    (signal?: AbortSignal) =>
-      api.sources({ signal }).then((d) => {
-        setData(d);
-        setServerInput(d.apiBaseUrl || '');
-      }, () => {}),
+    (signal?: AbortSignal) => api.sources({ signal }).then((d) => setData({ feeds: d.feeds, status: d.status }), () => {}),
     [],
   );
 
@@ -56,26 +50,11 @@ export function SourcesPage() {
     setBusy(true);
     try {
       const r = await api.refresh();
-      toast(r.synced ? `Synced live feeds (${r.added} new).` : 'Connect a Render server URL below to sync live feeds.', r.synced ? 'success' : 'info');
+      toast(r.synced ? `Refreshed live feeds (${r.added} new).` : 'Currently offline — using the Demo Archive.', r.synced ? 'success' : 'info');
       await refreshMeta();
       await load();
     } catch (e) {
       toast((e as Error).message, 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const saveServer = async (e: FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      const r = await api.setServerUrl(serverInput.trim() || null);
-      toast(r.synced ? 'Connected & synced with server!' : 'Switched to offline Demo Archive.', 'success');
-      await refreshMeta();
-      await load();
-    } catch (err) {
-      toast((err as Error).message, 'error');
     } finally {
       setBusy(false);
     }
@@ -86,7 +65,7 @@ export function SourcesPage() {
   return (
     <div className="space-y-8">
       <PageHeader
-        eyebrow="Pipeline"
+        eyebrow="Live wires"
         title={
           <>
             News <span className="text-accent">sources</span>
@@ -94,40 +73,19 @@ export function SourcesPage() {
         }
         actions={
           <button onClick={refresh} disabled={busy || status?.running} className="btn-primary">
-            {busy || status?.running ? <Spinner className="h-4 w-4" /> : <RefreshCw className="h-4 w-4" />} Sync now
+            {busy || status?.running ? <Spinner className="h-4 w-4" /> : <RefreshCw className="h-4 w-4" />} Refresh
           </button>
         }
       >
-        NewsQuest syncs news summaries and MCQs from the NewsQuest Render server (which polls PIB, The Times of India, and The Hindu). Every story credits its source and opens the original in your device browser.
+        NewsQuest brings together public RSS releases from the Press Information Bureau (PIB), The Times of India, and The Hindu, summarises each story and creates exam-ready practice questions. NewsQuest is independent and not affiliated with any publisher.
       </PageHeader>
-
-      <form onSubmit={saveServer} className="card space-y-3 p-5">
-        <div className="flex items-center gap-2 font-display text-lg font-bold text-white">
-          <Server className="h-5 w-5 text-mauve" /> NewsQuest API Server (Render)
-        </div>
-        <p className="text-xs text-slate-400">
-          Set your live Render backend URL (for example <code className="font-mono text-white">https://newsquest-api.onrender.com</code>). Leave blank to use the bundled offline Demo Archive only.
-        </p>
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <input
-            className="input flex-1"
-            type="url"
-            placeholder="https://your-service.onrender.com"
-            value={serverInput}
-            onChange={(e) => setServerInput(e.target.value)}
-          />
-          <button type="submit" disabled={busy} className="btn-primary shrink-0">
-            Save & Sync
-          </button>
-        </div>
-      </form>
 
       {status ? (
         <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
           {[
-            { icon: Database, label: 'Mode', value: status.mode === 'live' ? 'Live' : status.mode === 'demo' ? 'Demo archive' : 'Empty', color: status.mode === 'live' ? 'text-emerald-300' : 'text-amber-300' },
-            { icon: Clock, label: 'Last run', value: status.lastRun ? timeAgo(status.lastRun) : 'never', color: 'text-sky-300' },
-            { icon: RefreshCw, label: 'Interval', value: `${status.intervalMinutes} min`, color: 'text-violet-300' },
+            { icon: Database, label: 'Edition', value: status.mode === 'live' ? 'Live' : status.mode === 'demo' ? 'Demo archive' : 'Empty', color: status.mode === 'live' ? 'text-emerald-300' : 'text-amber-300' },
+            { icon: Clock, label: 'Last updated', value: status.lastRun ? timeAgo(status.lastRun) : 'never', color: 'text-sky-300' },
+            { icon: RefreshCw, label: 'Refresh cycle', value: `${status.intervalMinutes} min`, color: 'text-violet-300' },
             { icon: CheckCircle2, label: 'Live stories', value: String(status.liveCount), color: 'text-emerald-300' },
           ].map((t, i) => (
             <motion.div key={t.label} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }} className="card p-4">
@@ -145,7 +103,7 @@ export function SourcesPage() {
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex gap-3 rounded-2xl border-2 border-border-mauve bg-peach p-5 text-sm text-mauve shadow-hard-sm">
           <AlertTriangle className="-mt-0.5 h-5 w-5 shrink-0 text-mauve" />
           <div>
-            <b>The news feeds are blocked on the server network.</b> NewsQuest keeps working offline on its built-in Demo Archive and will switch to live news automatically once feeds succeed.
+            <b>Live news wires are temporarily unavailable.</b> NewsQuest keeps working offline on its built-in Demo Archive and will switch back to live stories automatically once feeds respond.
           </div>
         </motion.div>
       )}
@@ -154,11 +112,11 @@ export function SourcesPage() {
         <table className="w-full min-w-[640px] text-left text-sm">
           <thead className="bg-mauve text-[11px] font-bold uppercase tracking-wider text-peach">
             <tr className="border-b-2 border-border-mauve">
-              <th className="px-5 py-3">Feed</th>
+              <th className="px-5 py-3">Publication</th>
               <th className="px-3 py-3">Section</th>
               <th className="px-3 py-3">Status</th>
-              <th className="px-3 py-3 text-right">Items</th>
-              <th className="px-3 py-3">Last attempt</th>
+              <th className="px-3 py-3 text-right">Stories</th>
+              <th className="px-3 py-3">Last checked</th>
               <th className="px-5 py-3">Details</th>
             </tr>
           </thead>
@@ -169,9 +127,6 @@ export function SourcesPage() {
                 <motion.tr key={f.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: Math.min(i * 0.02, 0.4) }} className="transition-colors hover:bg-bronze/30">
                   <td className="px-5 py-3">
                     <div className="font-medium text-white">{f.sourceName}</div>
-                    <div className="max-w-[260px] truncate text-[11px] text-slate-500" title={f.url}>
-                      {f.url}
-                    </div>
                   </td>
                   <td className="px-3 py-3 text-slate-300">{f.section === 'auto' ? 'Auto-detect' : sectionLabel(f.section)}</td>
                   <td className="px-3 py-3">
