@@ -4,6 +4,7 @@ import {
   applyLocalPowerup,
   deepReadArticle,
   deleteLocalAccount,
+  ensureInstantLocalProfile,
   exportCurrentBackup,
   exportStarredNewsFile,
   exportVaultFile,
@@ -80,6 +81,7 @@ interface RequestOptions {
 
 export const api = {
   me: (_opts?: RequestOptions) => getCurrentUser().then((user) => ({ user })),
+  ensureProfile: () => ensureInstantLocalProfile().then((user) => ({ user })),
   profiles: () => getAccountProfiles(),
   login: (username: string, password: string) => loginLocalAccount(username, password).then((user) => ({ user })),
   register: (username: string, password: string, displayName?: string) =>

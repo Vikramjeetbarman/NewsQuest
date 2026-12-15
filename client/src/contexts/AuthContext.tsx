@@ -6,6 +6,7 @@ interface AuthApi {
   user: User | null;
   loading: boolean;
   refresh: () => Promise<User | null>;
+  continueInstant: () => Promise<void>;
   login: (u: string, p: string) => Promise<void>;
   register: (u: string, p: string, displayName?: string) => Promise<void>;
   switchAccount: (id: string, p?: string) => Promise<void>;
@@ -41,6 +42,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       refresh,
       setUser,
+      continueInstant: async () => setUser((await api.ensureProfile()).user),
       login: async (u, p) => setUser((await api.login(u, p)).user),
       register: async (u, p, d) => setUser((await api.register(u, p, d)).user),
       switchAccount: async (id, p = '') => setUser((await api.switchAccount(id, p)).user),

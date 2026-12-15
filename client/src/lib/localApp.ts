@@ -365,6 +365,39 @@ export async function setConfiguredApiBase(url: string | null): Promise<void> {
   await setSetting('apiBaseUrl', cleaned || null);
 }
 
+export async function ensureInstantLocalProfile(): Promise<User> {
+  await ensureLocalDb();
+  const existing = await listAccounts();
+  const target =
+    existing.find((a) => !a.pinHash) ||
+    existing.find((a) => a.username === 'reader') ||
+    null;
+  if (target) {
+    await setSetting('signedOutExplicitly', null);
+    await setSetting('activeUserId', target.id);
+    return toPublicUser(target);
+  }
+  const suffix = existing.some((a) => a.username === 'reader') ? `_${genId(2).toLowerCase()}` : '';
+  const account: LocalAccount = {
+    id: genId(),
+    username: `reader${suffix}`,
+    displayName: 'Aspirant',
+    pinHash: null,
+    avatar: AVATARS[0],
+    xp: 0,
+    coins: 50,
+    streak: 0,
+    bestStreak: 0,
+    lastActiveDay: null,
+    stats: defaultStats(),
+    createdAt: Date.now(),
+  };
+  await saveAccount(account);
+  await setSetting('signedOutExplicitly', null);
+  await setSetting('activeUserId', account.id);
+  return toPublicUser(account);
+}
+
 export async function initLocalApp(): Promise<void> {
   if (initialized) return;
   if (initPromise) return initPromise;
@@ -374,6 +407,18 @@ export async function initLocalApp(): Promise<void> {
     if (savedUrl) customApiUrl = savedUrl;
     const savedAutoWrong = await getSetting('autoSaveWrong');
     if (savedAutoWrong !== null) autoSaveWrongPref = savedAutoWrong !== '0';
+
+    const [accounts, activeId, signedOut] = await Promise.all([
+      listAccounts(),
+      getSetting('activeUserId'),
+      getSetting('signedOutExplicitly'),
+    ]);
+    if (accounts.length === 0) {
+      await ensureInstantLocalProfile();
+    } else if (!activeId && signedOut !== '1') {
+      const noPinAcc = accounts.find((a) => !a.pinHash);
+      if (noPinAcc) await setSetting('activeUserId', noPinAcc.id);
+    }
 
     try {
       const cached = await loadLiveCache();
@@ -914,6 +959,7 @@ export async function registerLocalAccount(username: string, pinOrPassword?: str
     createdAt: Date.now(),
   };
   await saveAccount(account);
+  await setSetting('signedOutExplicitly', null);
   await setSetting('activeUserId', account.id);
   return toPublicUser(account);
 }
@@ -927,6 +973,7 @@ export async function loginLocalAccount(username: string, pinOrPassword = ''): P
       throw new Error('Invalid PIN / password');
     }
   }
+  await setSetting('signedOutExplicitly', null);
   await setSetting('activeUserId', acc.id);
   return toPublicUser(acc);
 }
@@ -940,12 +987,14 @@ export async function switchLocalAccount(accountId: string, pinOrPassword = ''):
       throw new Error('Enter the PIN / password for this profile');
     }
   }
+  await setSetting('signedOutExplicitly', null);
   await setSetting('activeUserId', acc.id);
   return toPublicUser(acc);
 }
 
 export async function logoutLocalAccount(): Promise<void> {
   await initLocalApp();
+  await setSetting('signedOutExplicitly', '1');
   await setSetting('activeUserId', null);
 }
 

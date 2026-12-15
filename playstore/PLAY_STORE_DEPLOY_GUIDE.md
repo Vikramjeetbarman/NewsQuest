@@ -70,8 +70,9 @@ Open **Policy -> App content** from the left sidebar and complete each declarati
 1. **Privacy policy:**
    - URL: `https://newsquest-ay3u.onrender.com/privacy`
 
-2. **App access:**
-   - Select **"All functionality in my app is available without any access restrictions"** (users open the app and create/use a local on-device profile without paid accounts or external logins).
+2. **App access / Sign in details ("Is any part of your app restricted?"):**
+   - Select **`No`** (*no part of your app is restricted; no account sign in required*).
+   - Why: NewsQuest automatically starts inside an on-device Reader profile on first launch, so reviewers can immediately access Home, News, Exam Calendar, Quiz/Mock modes, Study Vault, Starred News, and Profile without registering or logging in. Multiple local profiles & optional PIN locks in settings are strictly optional on-device features with no server accounts.
 
 3. **Ads:**
    - Select **"No, my app does not contain ads"**.

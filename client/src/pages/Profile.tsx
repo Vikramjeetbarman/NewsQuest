@@ -58,7 +58,7 @@ type ProfilePanel = 'stats' | 'saved' | 'achievements' | 'matches' | 'settings';
 type ChartView = 'radar' | 'activity' | 'types';
 
 export function ProfilePage() {
-  const { user, loading: authLoading, setUser, deleteAccount, importBackup } = useAuth();
+  const { user, loading: authLoading, setUser, continueInstant, deleteAccount, importBackup } = useAuth();
   const { meta } = useLive();
   const { toast } = useToast();
   const nav = useNavigate();
@@ -107,14 +107,14 @@ export function ProfilePage() {
 
   if (!authLoading && !user)
     return (
-      <EmptyState icon={<UserRound className="h-6 w-6" />} title="Create a local profile">
-        You can read news and play quizzes anytime. Create a local profile on this device to save your solved questions, XP, streaks, achievements, and Vault.
+      <EmptyState icon={<UserRound className="h-6 w-6" />} title="Select a local study profile">
+        NewsQuest stores all progress locally on this device with no online account required. Continue immediately or switch local profiles.
         <div className="mt-6 flex flex-wrap justify-center gap-3">
-          <Link to="/login" className="btn-primary">
-            <LogIn className="h-4 w-4" /> Sign in / Switch
-          </Link>
-          <Link to="/login?mode=register" className="btn-ghost">
-            Create profile
+          <button type="button" onClick={() => void continueInstant()} className="btn-primary">
+            Continue immediately
+          </button>
+          <Link to="/login" className="btn-ghost">
+            <LogIn className="h-4 w-4" /> Switch / Restore
           </Link>
         </div>
       </EmptyState>
