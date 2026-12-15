@@ -7,6 +7,7 @@ import { cx, timeAgo } from '../lib/format';
 import { SECTION_STYLE } from '../lib/sections';
 import type { ArticleCard } from '../lib/types';
 import { useStartQuiz } from '../lib/useStartQuiz';
+import { StarStoryButton } from './StarStoryButton';
 import { StoryArt } from './StoryArt';
 import { SectionBadge, SourceBadge, Spinner, sectionLabel } from './ui';
 
@@ -122,6 +123,7 @@ export function FrontPage({ stories }: { stories: ArticleCard[] | null }) {
                   <SectionBadge section={lead.section} />
                   <SourceBadge source={lead.source} />
                   <span className="dateline ml-auto !text-[11px]">{timeAgo(lead.publishedAt)}</span>
+                  <StarStoryButton articleId={lead.id} variant="icon" />
                 </div>
 
                 <Link to={`/article/${lead.id}`} className="group mt-2 block">

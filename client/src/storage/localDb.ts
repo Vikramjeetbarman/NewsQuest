@@ -1,7 +1,7 @@
 import { Capacitor } from '@capacitor/core';
 import { CapacitorSQLite, SQLiteConnection, type SQLiteDBConnection, type capSQLiteSet } from '@capacitor-community/sqlite';
 import type { EngineArticle, EngineQuestion } from '../engine/demoRunner';
-import type { Difficulty, ModeKey, SectionKey, UserStats } from '../lib/types';
+import type { Difficulty, ModeKey, SectionKey, SourceKey, UserStats } from '../lib/types';
 
 export interface LocalAccount {
   id: string;
@@ -80,6 +80,16 @@ export interface LocalDailyRow {
   total: number;
 }
 
+export interface LocalStarredNewsRow {
+  userId: string;
+  articleId: string;
+  snapshot: string;
+  section: SectionKey;
+  source: SourceKey;
+  note: string;
+  savedAt: number;
+}
+
 export interface AccountBackupPayload {
   format: 'newsquest-account-backup-v1';
   exportedAt: string;
@@ -87,6 +97,7 @@ export interface AccountBackupPayload {
   answers: LocalAnswer[];
   attempts: LocalAttempt[];
   vault: LocalVaultRow[];
+  starredNews?: LocalStarredNewsRow[];
   achievements: LocalAchievementRow[];
   reads: LocalReadRow[];
   dailies: LocalDailyRow[];
@@ -179,6 +190,18 @@ CREATE TABLE IF NOT EXISTS dailies (
   PRIMARY KEY (user_id, day)
 );
 
+CREATE TABLE IF NOT EXISTS starred_news (
+  user_id    TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  article_id TEXT NOT NULL,
+  snapshot   TEXT NOT NULL,
+  section    TEXT NOT NULL,
+  source     TEXT NOT NULL,
+  note       TEXT NOT NULL DEFAULT '',
+  saved_at   INTEGER NOT NULL,
+  PRIMARY KEY (user_id, article_id)
+);
+CREATE INDEX IF NOT EXISTS idx_starred_news_user ON starred_news(user_id, saved_at DESC);
+
 CREATE TABLE IF NOT EXISTS cached_articles (
   id           TEXT PRIMARY KEY,
   published_at INTEGER NOT NULL,
@@ -224,6 +247,7 @@ const IDB_STORES = [
   'answers',
   'attempts',
   'vault',
+  'starred_news',
   'achievements',
   'reads',
   'dailies',
@@ -238,13 +262,13 @@ let idbInstance: IDBDatabase | null = null;
 function openIdb(): Promise<IDBDatabase> {
   if (idbInstance) return Promise.resolve(idbInstance);
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(IDB_NAME, 1);
+    const req = indexedDB.open(IDB_NAME, 2);
     req.onupgradeneeded = () => {
       const db = req.result;
       for (const s of IDB_STORES) {
         if (!db.objectStoreNames.contains(s)) {
           if (s === 'kv') db.createObjectStore(s, { keyPath: 'k' });
-          else if (s === 'vault' || s === 'achievements' || s === 'reads' || s === 'dailies') {
+          else if (s === 'vault' || s === 'starred_news' || s === 'achievements' || s === 'reads' || s === 'dailies') {
             db.createObjectStore(s, { keyPath: '_pk' });
           } else {
             db.createObjectStore(s, { keyPath: 'id' });
@@ -429,6 +453,9 @@ export async function deleteAccountData(userId: string): Promise<void> {
   for (const row of await idbAll<LocalAnswer>('answers')) if (row.userId === userId) await idbDelete('answers', row.id);
   for (const row of await idbAll<LocalAttempt>('attempts')) if (row.userId === userId) await idbDelete('attempts', row.id);
   for (const row of await idbAll<LocalVaultRow & { _pk: string }>('vault')) if (row.userId === userId) await idbDelete('vault', row._pk);
+  for (const row of await idbAll<LocalStarredNewsRow & { _pk: string }>('starred_news')) {
+    if (row.userId === userId) await idbDelete('starred_news', row._pk);
+  }
   for (const row of await idbAll<LocalAchievementRow & { _pk: string }>('achievements')) if (row.userId === userId) await idbDelete('achievements', row._pk);
   for (const row of await idbAll<LocalReadRow & { _pk: string }>('reads')) if (row.userId === userId) await idbDelete('reads', row._pk);
   for (const row of await idbAll<LocalDailyRow & { _pk: string }>('dailies')) if (row.userId === userId) await idbDelete('dailies', row._pk);
@@ -574,6 +601,52 @@ export async function deleteVaultRow(userId: string, questionId: string): Promis
   await idbDelete('vault', `${userId}:${questionId}`);
 }
 
+export async function getStarredNewsRows(userId: string): Promise<LocalStarredNewsRow[]> {
+  await ensureLocalDb();
+  if (isNative()) {
+    const db = await openNativeDb();
+    const res = await db.query('SELECT * FROM starred_news WHERE user_id = ? ORDER BY saved_at DESC', [userId]);
+    return (res.values || []).map((r) => ({
+      userId: String(r.user_id),
+      articleId: String(r.article_id),
+      snapshot: String(r.snapshot),
+      section: r.section as SectionKey,
+      source: r.source as SourceKey,
+      note: String(r.note || ''),
+      savedAt: Number(r.saved_at),
+    }));
+  }
+  return (await idbAll<LocalStarredNewsRow>('starred_news'))
+    .filter((r) => r.userId === userId)
+    .sort((a, b) => b.savedAt - a.savedAt);
+}
+
+export async function upsertStarredNewsRow(row: LocalStarredNewsRow): Promise<void> {
+  await ensureLocalDb();
+  if (isNative()) {
+    const db = await openNativeDb();
+    await db.run(
+      `INSERT INTO starred_news (user_id, article_id, snapshot, section, source, note, saved_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id, article_id) DO UPDATE SET
+         snapshot=excluded.snapshot, note=excluded.note`,
+      [row.userId, row.articleId, row.snapshot, row.section, row.source, row.note, row.savedAt],
+    );
+    return;
+  }
+  await idbPut('starred_news', { ...row, _pk: `${row.userId}:${row.articleId}` });
+}
+
+export async function deleteStarredNewsRow(userId: string, articleId: string): Promise<void> {
+  await ensureLocalDb();
+  if (isNative()) {
+    const db = await openNativeDb();
+    await db.run('DELETE FROM starred_news WHERE user_id = ? AND article_id = ?', [userId, articleId]);
+    return;
+  }
+  await idbDelete('starred_news', `${userId}:${articleId}`);
+}
+
 export async function getAchievements(userId: string): Promise<LocalAchievementRow[]> {
   await ensureLocalDb();
   if (isNative()) {
@@ -706,10 +779,11 @@ export async function loadLiveCache(): Promise<{ articles: EngineArticle[]; ques
 export async function exportAccountBackup(userId: string): Promise<AccountBackupPayload> {
   const account = await getAccount(userId);
   if (!account) throw new Error('Account not found');
-  const [answers, attempts, vault, achievements, reads] = await Promise.all([
+  const [answers, attempts, vault, starredNews, achievements, reads] = await Promise.all([
     getAnswers(userId),
     getAttempts(userId),
     getVaultRows(userId),
+    getStarredNewsRows(userId),
     getAchievements(userId),
     getReads(userId),
   ]);
@@ -733,6 +807,7 @@ export async function exportAccountBackup(userId: string): Promise<AccountBackup
     answers,
     attempts,
     vault,
+    starredNews,
     achievements,
     reads,
     dailies,
@@ -760,6 +835,7 @@ export async function importAccountBackup(raw: AccountBackupPayload): Promise<Lo
   for (const a of raw.answers || []) await addAnswer({ ...a, userId: account.id });
   for (const at of raw.attempts || []) await saveAttempt({ ...at, userId: account.id });
   for (const v of raw.vault || []) await upsertVaultRow({ ...v, userId: account.id });
+  for (const sn of raw.starredNews || []) await upsertStarredNewsRow({ ...sn, userId: account.id });
   for (const ach of raw.achievements || []) await addAchievement({ ...ach, userId: account.id });
   for (const rd of raw.reads || []) await addRead({ ...rd, userId: account.id });
   for (const dl of raw.dailies || []) await saveDaily({ ...dl, userId: account.id });

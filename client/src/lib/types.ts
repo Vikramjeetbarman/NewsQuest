@@ -364,6 +364,22 @@ export interface VaultItem {
   nextReviewAt?: number;
 }
 
+export interface StarredNewsItem {
+  articleId: string;
+  section: SectionKey;
+  source: SourceKey;
+  title: string;
+  tldr: string;
+  description: string;
+  bullets: string[];
+  keywords: string[];
+  link: string | null;
+  publishedAt: number;
+  questionCount: number;
+  note: string;
+  savedAt: number;
+}
+
 export interface Breakdown {
   total: number;
   correct: number;
@@ -388,7 +404,12 @@ export interface Profile {
     createdAt: number;
   }[];
   achievements: Achievement[];
-  vault: { total: number; mastered: number; recent: { questionId: string; prompt: string; section: SectionKey; mastered: boolean; savedAt: number }[] };
+  vault: {
+    total: number;
+    mastered: number;
+    starredTotal?: number;
+    recent: { questionId: string; prompt: string; section: SectionKey; mastered: boolean; savedAt: number }[];
+  };
   reads: number;
   avatars: string[];
 }

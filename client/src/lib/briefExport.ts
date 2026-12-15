@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf';
 import { LETTERS } from './format';
 import { sectionLabel } from '../components/ui';
-import type { ArticleCard, ArticleFull, Digest, VaultItem } from './types';
+import type { ArticleCard, ArticleFull, Digest, StarredNewsItem, VaultItem } from './types';
 
 // Standard PDF Helvetica supports WinAnsiEncoding; replace common symbols cleanly to avoid garbled glyphs
 function pdfSafe(raw: string): string {
@@ -192,6 +192,31 @@ export function buildVaultPdfBase64(items: VaultItem[], questionTypes: Record<st
     const q = it.question;
     if (!q) return;
     w.paragraph(`Q${idx + 1}: (${LETTERS[q.answer] ?? 'A'}) ${q.options[q.answer] ?? ''} - ${q.explanation}`, { size: 9.3, gap: 5 });
+  });
+
+  return w.finalize();
+}
+
+export function buildStarredNewsPdfBase64(items: StarredNewsItem[]): string {
+  const w = createWriter(
+    'NewsQuest Starred News Archive',
+    `${items.length} starred stories with briefs, key points & personal notes`,
+  );
+
+  items.forEach((it, idx) => {
+    const dateStr = new Date(it.publishedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+    w.heading(`${idx + 1}. ${it.title}`);
+    w.paragraph(`${sectionLabel(it.section)} | ${it.source.toUpperCase()} | ${dateStr}`, { size: 8.8, gap: 4, color: [110, 100, 90] });
+    if (it.tldr) {
+      w.paragraph(`TL;DR: ${it.tldr}`, { bold: true, size: 9.8, gap: 4 });
+    }
+    it.bullets.slice(0, 6).forEach((b) => {
+      w.paragraph(`- ${b}`, { size: 9.5, indent: 8, gap: 3 });
+    });
+    if (it.note) {
+      w.paragraph(`Note: ${it.note}`, { size: 9.2, indent: 8, gap: 4, color: [90, 70, 40] });
+    }
+    w.addGap(6);
   });
 
   return w.finalize();

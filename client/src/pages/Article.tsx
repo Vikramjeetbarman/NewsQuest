@@ -20,6 +20,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArticleCard } from '../components/ArticleCard';
 import { SaveStoryButton } from '../components/SaveStoryButton';
+import { StarStoryButton } from '../components/StarStoryButton';
 import { StoryArt } from '../components/StoryArt';
 import { DifficultyBadge, EmptyState, SectionBadge, Skeleton, SourceBadge, Spinner, sourceCredit } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
@@ -327,6 +328,7 @@ export function ArticlePage() {
             >
               {busy === 'pdf' ? <Spinner className="h-4 w-4" /> : <Download className="h-4 w-4" />} Save PDF
             </button>
+            <StarStoryButton articleId={a.id} variant="ghost" disabled={busy !== null} />
             {data.questions.total > 0 && (
               <SaveStoryButton
                 articleId={a.id}

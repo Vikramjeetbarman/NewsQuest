@@ -14,6 +14,7 @@ import {
   addRead,
   deleteAccountData,
   deleteAttempt,
+  deleteStarredNewsRow,
   deleteVaultRow,
   ensureLocalDb,
   exportAccountBackup,
@@ -25,6 +26,7 @@ import {
   getDaily,
   getReads,
   getSetting,
+  getStarredNewsRows,
   getVaultRows,
   importAccountBackup,
   listAccounts,
@@ -34,12 +36,14 @@ import {
   saveAttempt,
   saveDaily,
   setSetting,
+  upsertStarredNewsRow,
   upsertVaultRow,
   type AccountBackupPayload,
   type LocalAccount,
+  type LocalStarredNewsRow,
   type LocalVaultRow,
 } from '../storage/localDb';
-import { buildVaultPdfBase64 } from './briefExport';
+import { buildStarredNewsPdfBase64, buildVaultPdfBase64 } from './briefExport';
 import { exportBinaryFile, exportTextFile, hapticTap, isNativeApp } from './native';
 import type {
   Achievement,
@@ -67,6 +71,7 @@ import type {
   RevealedQuestion,
   SectionKey,
   SourceKey,
+  StarredNewsItem,
   Trending,
   User,
   UserStats,
@@ -693,9 +698,19 @@ function findArticleAny(id: string): EngineArticle | null {
 
 export async function getArticleDetail(id: string): Promise<ArticleResponse> {
   await initLocalApp();
+  const user = await getActiveAccount();
   const live = liveArticles.find((a) => a.id === id);
   const hist = !live ? findDateArchiveForArticle(id) : null;
-  const a = live || hist?.article || null;
+  let a = live || hist?.article || null;
+  if (!a && user) {
+    const starredRow = (await getStarredNewsRows(user.id)).find((r) => r.articleId === id);
+    if (starredRow) {
+      try {
+        const parsed = JSON.parse(starredRow.snapshot) as { article?: EngineArticle };
+        if (parsed.article?.id) a = parsed.article;
+      } catch {}
+    }
+  }
   if (!a) throw new Error('Article not found');
 
   const poolArticles = hist ? hist.bundle.articles : activeScope().articles;
@@ -726,7 +741,6 @@ export async function getArticleDetail(id: string): Promise<ArticleResponse> {
     .slice(0, 4)
     .map((x) => toCard(x.o, counts));
 
-  const user = await getActiveAccount();
   const read = user ? (await getReads(user.id)).some((r) => r.articleId === a.id) : false;
   const main = toCard(a, counts);
   const isHistorical = String(a.feedId || '').startsWith('hist-');
@@ -1929,6 +1943,135 @@ export async function removeFromVault(qid: string): Promise<{ ok: true }> {
   return { ok: true };
 }
 
+function toStarredNewsItem(r: LocalStarredNewsRow): StarredNewsItem | null {
+  try {
+    const parsed = JSON.parse(r.snapshot) as { article?: EngineArticle; questionCount?: number };
+    const a = parsed.article;
+    if (!a?.id) return null;
+    return {
+      articleId: r.articleId,
+      section: r.section,
+      source: r.source,
+      title: a.title,
+      tldr: a.summary?.tldr || '',
+      description: a.description || '',
+      bullets: a.summary?.points || [],
+      keywords: (a.keywords || []).slice(0, 6).map((k) => k.text),
+      link: a.link || null,
+      publishedAt: a.publishedAt,
+      questionCount: Number(parsed.questionCount || 0),
+      note: r.note,
+      savedAt: r.savedAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function listStarredNewsIds(): Promise<string[]> {
+  await initLocalApp();
+  const u = await getActiveAccount();
+  if (!u) return [];
+  const rows = await getStarredNewsRows(u.id);
+  return rows.map((r) => r.articleId);
+}
+
+export async function listStarredNews(o: { section?: SectionKey; q?: string } = {}): Promise<{ items: StarredNewsItem[]; total: number }> {
+  await initLocalApp();
+  const u = await getActiveAccount();
+  if (!u) throw new Error('Sign in or create a local profile to view starred news');
+  const rows = await getStarredNewsRows(u.id);
+  const items = rows.map(toStarredNewsItem).filter((x): x is StarredNewsItem => Boolean(x));
+  const needle = o.q?.trim().toLowerCase() || '';
+  const filtered = items.filter((item) => {
+    if (o.section && item.section !== o.section) return false;
+    if (needle && !`${item.title} ${item.tldr} ${item.description} ${item.note} ${item.keywords.join(' ')}`.toLowerCase().includes(needle)) {
+      return false;
+    }
+    return true;
+  });
+  return { items: filtered, total: items.length };
+}
+
+export async function starNewsToVault(articleId: string, note = ''): Promise<{ ok: true; starred: true; achievements: Achievement[] }> {
+  await initLocalApp();
+  const u = await getActiveAccount();
+  if (!u) throw new Error('Sign in or create a local profile to star news');
+  const live = liveArticles.find((x) => x.id === articleId);
+  const hist = !live ? findDateArchiveForArticle(articleId) : null;
+  const article = live || hist?.article || null;
+  if (!article) throw new Error('Story not found');
+  const poolQuestions = hist ? hist.bundle.questions : liveQuestions;
+  const questionCount = poolQuestions.filter((q) => q.articleId === article.id).length;
+
+  const existing = (await getStarredNewsRows(u.id)).find((r) => r.articleId === articleId);
+  if (existing) {
+    return { ok: true, starred: true, achievements: [] };
+  }
+  await upsertStarredNewsRow({
+    userId: u.id,
+    articleId: article.id,
+    snapshot: JSON.stringify({ article, questionCount }),
+    section: article.section,
+    source: article.source,
+    note: note.slice(0, 500),
+    savedAt: Date.now(),
+  });
+  return { ok: true, starred: true, achievements: await evaluateAchievements(u.id) };
+}
+
+export async function unstarNewsFromVault(articleId: string): Promise<{ ok: true; starred: false }> {
+  await initLocalApp();
+  const u = await getActiveAccount();
+  if (!u) throw new Error('Sign in required');
+  await deleteStarredNewsRow(u.id, articleId);
+  return { ok: true, starred: false };
+}
+
+export async function toggleStarNewsToVault(
+  articleId: string,
+): Promise<{ ok: true; starred: boolean; achievements: Achievement[] }> {
+  await initLocalApp();
+  const u = await getActiveAccount();
+  if (!u) throw new Error('Sign in or create a local profile to star news');
+  const rows = await getStarredNewsRows(u.id);
+  if (rows.some((r) => r.articleId === articleId)) {
+    await deleteStarredNewsRow(u.id, articleId);
+    return { ok: true, starred: false, achievements: [] };
+  }
+  return starNewsToVault(articleId);
+}
+
+export async function updateStarredNews(articleId: string, patch: { note?: string }): Promise<{ ok: true }> {
+  await initLocalApp();
+  const u = await getActiveAccount();
+  if (!u) throw new Error('Sign in required');
+  const rows = await getStarredNewsRows(u.id);
+  const row = rows.find((r) => r.articleId === articleId);
+  if (!row) throw new Error('Starred story not found in Vault');
+  if (patch.note !== undefined) row.note = patch.note.slice(0, 500);
+  await upsertStarredNewsRow(row);
+  return { ok: true };
+}
+
+export async function exportStarredNewsFile(format: 'pdf' | 'json'): Promise<void> {
+  await initLocalApp();
+  const u = await getActiveAccount();
+  if (!u) throw new Error('Sign in required');
+  const { items } = await listStarredNews();
+  const stamp = dayKey();
+  if (format === 'pdf') {
+    const b64 = buildStarredNewsPdfBase64(items);
+    await exportBinaryFile(`newsquest-starred-news-${stamp}.pdf`, b64, 'application/pdf');
+    return;
+  }
+  await exportTextFile(
+    `newsquest-starred-news-${stamp}.json`,
+    JSON.stringify({ exportedAt: new Date().toISOString(), items }, null, 2),
+    'application/json',
+  );
+}
+
 const csvCell = (v: unknown) => {
   let s = String(v ?? '');
   if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
@@ -1982,11 +2125,12 @@ export async function exportVaultFile(format: 'csv' | 'json' | 'pdf'): Promise<v
 export async function getLocalProfile(): Promise<Profile> {
   const u = await getActiveAccount();
   if (!u) throw new Error('Sign in required');
-  const [answers, attempts, unlockedRows, vaultRows, readRows] = await Promise.all([
+  const [answers, attempts, unlockedRows, vaultRows, starredRows, readRows] = await Promise.all([
     getAnswers(u.id),
     getAttempts(u.id),
     getAchievements(u.id),
     getVaultRows(u.id),
+    getStarredNewsRows(u.id),
     getReads(u.id),
   ]);
 
@@ -2056,6 +2200,7 @@ export async function getLocalProfile(): Promise<Profile> {
     vault: {
       total: vaultRows.length,
       mastered: vaultRows.filter((r) => r.mastered === 1).length,
+      starredTotal: starredRows.length,
       recent: savedRecent,
     },
     reads: Math.max(st.reads || 0, readRows.length),

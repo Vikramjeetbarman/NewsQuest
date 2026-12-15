@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { api } from '../lib/api';
 import { getConfiguredApiBase, initLocalApp, syncWithServer } from '../lib/localApp';
 import type { Meta, PipelineStatus, SectionKey } from '../lib/types';
+import { useAuth } from './AuthContext';
+import { useToast } from './ToastContext';
 
 export interface NewsEvent {
   added: number;
@@ -17,12 +19,17 @@ interface LiveApi {
   status: PipelineStatus | null;
   newsVersion: number;
   lastNews: NewsEvent | null;
+  starredIds: Set<string>;
+  toggleStar: (articleId: string) => Promise<boolean>;
+  refreshStarred: () => Promise<void>;
   refreshMeta: () => Promise<void>;
 }
 
 const Ctx = createContext<LiveApi | null>(null);
 
 export function LiveProvider({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  const { toast, achievements } = useToast();
   const [meta, setMeta] = useState<Meta | null>(null);
   const [metaError, setMetaError] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
@@ -30,7 +37,47 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<PipelineStatus | null>(null);
   const [newsVersion, setNewsVersion] = useState(0);
   const [lastNews, setLastNews] = useState<NewsEvent | null>(null);
+  const [starredIds, setStarredIds] = useState<Set<string>>(() => new Set());
   const retry = useRef(1000);
+
+  const refreshStarred = useCallback(async () => {
+    try {
+      const ids = await api.starredNewsIds();
+      setStarredIds(new Set(ids));
+    } catch {
+      setStarredIds(new Set());
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshStarred();
+  }, [user?.id, refreshStarred]);
+
+  const toggleStar = useCallback(
+    async (articleId: string): Promise<boolean> => {
+      try {
+        const res = await api.toggleStarNews(articleId);
+        setStarredIds((prev) => {
+          const next = new Set(prev);
+          if (res.starred) next.add(articleId);
+          else next.delete(articleId);
+          return next;
+        });
+        achievements(res.achievements);
+        toast(
+          res.starred
+            ? 'Starred in Vault — saved offline for reading & notes.'
+            : 'Removed from Starred News in Vault.',
+          res.starred ? 'success' : 'info',
+        );
+        return res.starred;
+      } catch (err) {
+        toast(err instanceof Error ? err.message : 'Could not update starred news.', 'error');
+        return starredIds.has(articleId);
+      }
+    },
+    [achievements, toast, starredIds],
+  );
 
   const refreshMeta = useCallback(async () => {
     try {
@@ -121,8 +168,8 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   }, [refreshMeta]);
 
   const value = useMemo(
-    () => ({ meta, metaError, connected, syncing, status, newsVersion, lastNews, refreshMeta }),
-    [meta, metaError, connected, syncing, status, newsVersion, lastNews, refreshMeta],
+    () => ({ meta, metaError, connected, syncing, status, newsVersion, lastNews, starredIds, toggleStar, refreshStarred, refreshMeta }),
+    [meta, metaError, connected, syncing, status, newsVersion, lastNews, starredIds, toggleStar, refreshStarred, refreshMeta],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

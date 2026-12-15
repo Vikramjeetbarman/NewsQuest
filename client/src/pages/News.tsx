@@ -19,6 +19,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArticleCardSkeleton } from '../components/ArticleCard';
 import { DateCalendarPicker } from '../components/DateCalendarPicker';
+import { StarStoryButton } from '../components/StarStoryButton';
 import { SwipeStoryDeck } from '../components/SwipeStoryDeck';
 import { WordCloud } from '../components/charts';
 import { EmptyState, Skeleton, Spinner } from '../components/ui';
@@ -196,9 +197,10 @@ function BriefSection({
             <span className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center border-2 border-mauve bg-mauve font-display text-xs font-black text-peach">
               {i + 1}
             </span>
-            <Link to={`/article/${b.articleId}`} className="font-medium text-slate-200 decoration-bronze decoration-2 underline-offset-4 transition hover:text-white hover:underline">
+            <Link to={`/article/${b.articleId}`} className="flex-1 font-medium text-slate-200 decoration-bronze decoration-2 underline-offset-4 transition hover:text-white hover:underline">
               {b.text}
             </Link>
+            <StarStoryButton articleId={b.articleId} variant="icon" />
           </motion.li>
         ))}
       </ol>

@@ -1,9 +1,34 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Bookmark, CheckCircle2, ChevronDown, Circle, Download, ExternalLink, Filter, GraduationCap, Play, StickyNote, Trash2 } from 'lucide-react';
+import {
+  Bookmark,
+  CheckCircle2,
+  ChevronDown,
+  Circle,
+  Download,
+  ExternalLink,
+  Filter,
+  GraduationCap,
+  Newspaper,
+  Play,
+  Star,
+  StickyNote,
+  Trash2,
+} from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { QuestionBody, QuestionOptions as Options } from '../components/QuestionView';
-import { DifficultyBadge, EmptyState, PageHeader, ProgressRing, SectionBadge, Skeleton, Spinner, sectionLabel } from '../components/ui';
+import { SaveStoryButton } from '../components/SaveStoryButton';
+import {
+  DifficultyBadge,
+  EmptyState,
+  PageHeader,
+  ProgressRing,
+  SectionBadge,
+  Skeleton,
+  SourceBadge,
+  Spinner,
+  sectionLabel,
+} from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useLive } from '../contexts/LiveContext';
 import { useToast } from '../contexts/ToastContext';
@@ -11,7 +36,7 @@ import { api } from '../lib/api';
 import { cx, timeAgo } from '../lib/format';
 import { openInDefaultBrowser } from '../lib/native';
 import { DIFFICULTY_STYLE, PALETTE, SECTION_ORDER } from '../lib/sections';
-import type { Difficulty, SectionKey, VaultItem } from '../lib/types';
+import type { Difficulty, SectionKey, StarredNewsItem, VaultItem } from '../lib/types';
 import { useStartQuiz } from '../lib/useStartQuiz';
 
 type Filters = { section?: SectionKey; difficulty?: Difficulty; type?: string; mastered?: '0' | '1' | 'due' };
@@ -146,13 +171,173 @@ function Item({ it, index, onChange, onRemove }: { it: VaultItem; index: number;
   );
 }
 
+function StarredNewsCard({
+  item,
+  index,
+  onNoteSave,
+  onUnstar,
+}: {
+  item: StarredNewsItem;
+  index: number;
+  onNoteSave: (articleId: string, note: string) => void;
+  onUnstar: (articleId: string) => void;
+}) {
+  const { toast } = useToast();
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState(item.note);
+  const [savingNote, setSavingNote] = useState(false);
+  const link = item.link && /^https?:\/\//i.test(item.link) ? item.link : null;
+
+  return (
+    <motion.div
+      layout
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, x: -40, transition: { duration: 0.2 } }}
+      transition={{ delay: Math.min(index * 0.03, 0.3) }}
+      className="card overflow-hidden border-amber-400/25"
+    >
+      <div className="flex items-center gap-3 p-4">
+        <button
+          type="button"
+          onClick={() => onUnstar(item.articleId)}
+          aria-label="Unstar news from Vault"
+          title="Remove star"
+          className="shrink-0 text-amber-300 transition hover:text-amber-200"
+        >
+          <Star className="h-5 w-5 fill-current" />
+        </button>
+        <button type="button" onClick={() => setOpen((o) => !o)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+          <div className="min-w-0 flex-1">
+            <div className="line-clamp-2 font-display text-sm font-bold text-white">{item.title}</div>
+            {(item.tldr || item.description) && (
+              <div className="mt-1 line-clamp-1 text-xs text-slate-400">{item.tldr || item.description}</div>
+            )}
+          </div>
+          <span className="hidden shrink-0 items-center gap-2 md:flex">
+            <SectionBadge section={item.section} />
+            <SourceBadge source={item.source} />
+          </span>
+          <motion.span animate={{ rotate: open ? 180 : 0 }}>
+            <ChevronDown className="h-4 w-4 text-slate-500" />
+          </motion.span>
+        </button>
+      </div>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div initial={{ height: 0 }} animate={{ height: 'auto' }} exit={{ height: 0 }} className="overflow-hidden">
+            <div className="space-y-4 border-t-2 border-mauve p-5">
+              <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+                <SectionBadge section={item.section} />
+                <SourceBadge source={item.source} />
+                <span>Published {timeAgo(item.publishedAt)}</span>
+                <span>• Starred {timeAgo(item.savedAt)}</span>
+              </div>
+              {item.tldr && (
+                <div className="rounded-xl border-2 border-mauve bg-ink-900 p-3 text-sm text-slate-200">
+                  <b>60-second brief:</b> {item.tldr}
+                </div>
+              )}
+              {item.bullets.length > 0 && (
+                <ul className="space-y-1.5 text-sm text-slate-300">
+                  {item.bullets.slice(0, 5).map((b, bi) => (
+                    <li key={bi} className="flex gap-2">
+                      <span className="font-mono text-xs font-bold text-peach">{bi + 1}.</span>
+                      <span>{b}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {!item.bullets.length && item.description && (
+                <p className="text-sm leading-relaxed text-slate-300">{item.description}</p>
+              )}
+              <div>
+                <label className="label mb-1.5 flex items-center gap-1.5" htmlFor={`news-note-${item.articleId}`}>
+                  <StickyNote className="h-3.5 w-3.5" /> Your revision note
+                </label>
+                <textarea
+                  id={`news-note-${item.articleId}`}
+                  value={note}
+                  maxLength={500}
+                  onChange={(e) => setNote(e.target.value)}
+                  rows={2}
+                  placeholder="Prelims/Mains takeaway, linked article, syllabus tag..."
+                  className="input resize-y"
+                />
+                {note !== item.note && (
+                  <button
+                    type="button"
+                    disabled={savingNote}
+                    onClick={async () => {
+                      setSavingNote(true);
+                      try {
+                        await api.updateStarredNews(item.articleId, { note });
+                        onNoteSave(item.articleId, note);
+                        toast('Note saved', 'success');
+                      } catch (e) {
+                        toast((e as Error).message, 'error');
+                      } finally {
+                        setSavingNote(false);
+                      }
+                    }}
+                    className="btn-subtle mt-2 text-xs"
+                  >
+                    {savingNote && <Spinner className="h-3 w-3" />} Save note
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Link to={`/article/${item.articleId}`} className="btn-primary !py-1.5 text-xs">
+                  Read full brief
+                </Link>
+                {item.questionCount > 0 && <SaveStoryButton articleId={item.articleId} variant="ghost" className="!py-1.5 text-xs" />}
+                {link && (
+                  <button
+                    type="button"
+                    onClick={() => openInDefaultBrowser(link)}
+                    className="btn-ghost !py-1.5 text-xs"
+                  >
+                    Source <ExternalLink className="h-3.5 w-3.5" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onUnstar(item.articleId)}
+                  className="btn-ghost ml-auto !py-1.5 text-xs hover:!bg-danger hover:!text-black"
+                >
+                  <Trash2 className="h-3.5 w-3.5" /> Remove
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </motion.div>
+  );
+}
+
 export function VaultPage() {
   const { user, loading: authLoading } = useAuth();
-  const { meta } = useLive();
+  const { meta, starredIds, toggleStar } = useLive();
   const { start, starting } = useStartQuiz();
+  const [sp, setSp] = useSearchParams();
+  const tab = sp.get('tab') === 'news' ? 'news' : 'questions';
+  const setTab = (next: 'questions' | 'news') => {
+    const p = new URLSearchParams(sp);
+    if (next === 'news') p.set('tab', 'news');
+    else p.delete('tab');
+    setSp(p, { replace: true });
+  };
+
   const [filters, setFilters] = useState<Filters>({});
   const [data, setData] = useState<{ items: VaultItem[]; total: number; mastered: number; due?: number } | null>(null);
   const [loading, setLoading] = useState(false);
+
+  const [newsSection, setNewsSection] = useState<SectionKey | ''>('');
+  const [newsQuery, setNewsQuery] = useState('');
+  const [starredData, setStarredData] = useState<{ items: StarredNewsItem[]; total: number } | null>(null);
+  const [loadingNews, setLoadingNews] = useState(false);
+
   const [autoSaveWrong, setAutoSaveWrong] = useState(() => api.autoSaveWrong());
 
   useEffect(() => {
@@ -171,6 +356,26 @@ export function VaultPage() {
       ac.abort();
     };
   }, [user?.id, filters]);
+
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    setLoadingNews(true);
+    api
+      .starredNews({ section: newsSection || undefined, q: newsQuery || undefined })
+      .then((d) => {
+        if (!cancelled) setStarredData(d);
+      })
+      .catch(() => {
+        if (!cancelled) setStarredData({ items: [], total: 0 });
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingNews(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, newsSection, newsQuery, starredIds.size]);
 
   const practiceIds = useMemo(() => (data?.items ?? []).filter((i) => i.question && !i.mastered).map((i) => i.questionId), [data]);
   const dueIds = useMemo(() => {
@@ -214,27 +419,56 @@ export function VaultPage() {
         eyebrow="Revision deck"
         title={
           <>
-            Question <span className="text-accent">Vault</span>
+            Study <span className="text-accent">Vault</span>
           </>
         }
         actions={
-          <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => void api.exportVault('pdf')} className="btn-primary text-sm">
-              <Download className="h-4 w-4" /> PDF
-            </button>
-            <button type="button" onClick={() => void api.exportVault('csv')} className="btn-ghost text-sm">
-              <Download className="h-4 w-4" /> CSV
-            </button>
-            <button type="button" onClick={() => void api.exportVault('json')} className="btn-ghost text-sm">
-              <Download className="h-4 w-4" /> JSON
-            </button>
-          </div>
+          tab === 'questions' ? (
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => void api.exportVault('pdf')} className="btn-primary text-sm">
+                <Download className="h-4 w-4" /> PDF
+              </button>
+              <button type="button" onClick={() => void api.exportVault('csv')} className="btn-ghost text-sm">
+                <Download className="h-4 w-4" /> CSV
+              </button>
+              <button type="button" onClick={() => void api.exportVault('json')} className="btn-ghost text-sm">
+                <Download className="h-4 w-4" /> JSON
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => void api.exportStarredNews('pdf')} className="btn-primary text-sm">
+                <Download className="h-4 w-4" /> PDF
+              </button>
+              <button type="button" onClick={() => void api.exportStarredNews('json')} className="btn-ghost text-sm">
+                <Download className="h-4 w-4" /> JSON
+              </button>
+            </div>
+          )
         }
       >
-        Saved questions for exam prep. Practise untimed; answer a question right 3 times in practice to master it automatically.
+        Saved questions and starred news briefs stored locally on your device for offline exam revision.
       </PageHeader>
 
-      <div className="grid gap-6 lg:grid-cols-[280px_1fr]">
+      <div className="flex flex-wrap gap-2 border-b-2 border-mauve/25 pb-3">
+        <button
+          type="button"
+          onClick={() => setTab('questions')}
+          className={cx('btn-ghost !py-2 text-xs sm:text-sm', tab === 'questions' && '!bg-mauve !text-peach')}
+        >
+          <Bookmark className="h-4 w-4" /> Questions ({data?.total ?? 0})
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('news')}
+          className={cx('btn-ghost !py-2 text-xs sm:text-sm', tab === 'news' && '!bg-mauve !text-peach')}
+        >
+          <Star className={cx('h-4 w-4', tab === 'news' && 'fill-current')} /> Starred News ({starredData?.total ?? starredIds.size})
+        </button>
+      </div>
+
+      {tab === 'questions' ? (
+        <div className="grid gap-6 lg:grid-cols-[280px_1fr]">
         <aside className="space-y-6">
           <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="card flex flex-col items-center p-6 text-center">
             <ProgressRing value={masteredFrac} size={140} stroke={14} color={PALETTE.mauve} />
@@ -379,6 +613,96 @@ export function VaultPage() {
           )}
         </section>
       </div>
+      ) : (
+        <div className="grid gap-6 lg:grid-cols-[280px_1fr]">
+          <aside className="space-y-4">
+            <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="card flex flex-col items-center p-6 text-center">
+              <div className="grid h-14 w-14 place-items-center border-2 border-mauve bg-amber-400/20 text-amber-300">
+                <Star className="h-7 w-7 fill-current" />
+              </div>
+              <div className="mt-3 font-display text-4xl font-black text-white">{starredData?.total ?? starredIds.size}</div>
+              <div className="text-[11px] font-medium text-slate-400">starred stories saved offline</div>
+            </motion.div>
+            <div className="card space-y-4 p-5">
+              <div className="flex items-center gap-2 text-sm font-semibold text-white">
+                <Filter className="h-4 w-4 text-amber-300" /> Filters
+              </div>
+              <label className="block">
+                <span className="label mb-1 block">Search</span>
+                <input
+                  type="search"
+                  value={newsQuery}
+                  onChange={(e) => setNewsQuery(e.target.value)}
+                  placeholder="Headline, keyword, note..."
+                  className="input"
+                />
+              </label>
+              <label className="block">
+                <span className="label mb-1 block">Section</span>
+                <select className="input" value={newsSection} onChange={(e) => setNewsSection((e.target.value || '') as SectionKey | '')}>
+                  <option value="">All sections</option>
+                  {SECTION_ORDER.map((k) => (
+                    <option key={k} value={k}>
+                      {sectionLabel(k)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </aside>
+
+          <section className="space-y-3">
+            {loadingNews && !starredData ? (
+              Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-20 w-full rounded-2xl" />)
+            ) : starredData && starredData.items.length ? (
+              <AnimatePresence initial={false}>
+                {starredData.items.map((item, idx) => (
+                  <StarredNewsCard
+                    key={item.articleId}
+                    item={item}
+                    index={idx}
+                    onNoteSave={(articleId, note) =>
+                      setStarredData((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              items: prev.items.map((x) => (x.articleId === articleId ? { ...x, note } : x)),
+                            }
+                          : prev,
+                      )
+                    }
+                    onUnstar={(articleId) => {
+                      void toggleStar(articleId).then((stillStarred) => {
+                        if (!stillStarred) {
+                          setStarredData((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  items: prev.items.filter((x) => x.articleId !== articleId),
+                                  total: Math.max(0, prev.total - 1),
+                                }
+                              : prev,
+                          );
+                        }
+                      });
+                    }}
+                  />
+                ))}
+              </AnimatePresence>
+            ) : (
+              <EmptyState
+                icon={<Newspaper className="h-6 w-6 text-amber-300" />}
+                title={newsSection || newsQuery ? 'No starred news matches these filters' : 'No starred news yet'}
+              >
+                Tap the <b>Star</b> icon on any headline card or story brief to save it here for offline reading and revision notes.{' '}
+                <Link to="/news" className="text-violet-300 hover:underline">
+                  Browse Latest News
+                </Link>
+              </EmptyState>
+            )}
+          </section>
+        </div>
+      )}
     </div>
   );
 }
