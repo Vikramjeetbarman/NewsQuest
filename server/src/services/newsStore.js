@@ -169,3 +169,43 @@ export function getLiveCounts() {
   }
   return { articles, questions };
 }
+
+const MAX_DATE_BUNDLES = 12;
+const dateBundles = new Map();
+
+export function getDateBundle(day) {
+  const b = dateBundles.get(day);
+  if (!b) return null;
+  dateBundles.delete(day);
+  dateBundles.set(day, b);
+  return b;
+}
+
+export function setDateBundle(day, bundle) {
+  dateBundles.delete(day);
+  dateBundles.set(day, bundle);
+  while (dateBundles.size > MAX_DATE_BUNDLES) {
+    const oldest = dateBundles.keys().next().value;
+    dateBundles.delete(oldest);
+  }
+  return bundle;
+}
+
+export function findInDateBundles(articleId) {
+  for (const b of dateBundles.values()) {
+    const article = b.articles.find((a) => a.id === articleId);
+    if (article) {
+      const questions = b.questions.filter((q) => q.articleId === articleId);
+      return { article, questions, bundle: b };
+    }
+  }
+  return null;
+}
+
+export function findQuestionInDateBundles(questionId) {
+  for (const b of dateBundles.values()) {
+    const q = b.questions.find((x) => x.id === questionId);
+    if (q) return q;
+  }
+  return null;
+}

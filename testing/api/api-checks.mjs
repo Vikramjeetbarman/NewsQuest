@@ -94,6 +94,31 @@ async function runTests() {
     if (!privRes.ok || !privHtml.includes('NewsQuest Privacy Policy')) throw new Error('Invalid /privacy page');
     console.log('[PASS] GET /privacy returned standalone Play Store Privacy Policy HTML');
 
+    // 9. Historical calendar date fetch & validation check
+    const badDateRes = await fetch('http://localhost:8789/api/news/by-date?day=not-a-date');
+    if (badDateRes.status !== 400) throw new Error(`Expected 400 for invalid date, got ${badDateRes.status}`);
+    const futureRes = await fetch('http://localhost:8789/api/news/by-date?day=2099-01-01');
+    if (futureRes.status !== 400) throw new Error(`Expected 400 for future date, got ${futureRes.status}`);
+    const pastDay = new Date(Date.now() - 14 * 86_400_000).toISOString().slice(0, 10);
+    const byDateRes = await fetch(`http://localhost:8789/api/news/by-date?day=${pastDay}`);
+    const byDate = await byDateRes.json();
+    if (!byDateRes.ok || byDate.day !== pastDay || !Array.isArray(byDate.articles) || !Array.isArray(byDate.questions)) {
+      throw new Error(`Invalid /api/news/by-date response: ${byDateRes.status}`);
+    }
+    if (byDate.articles.length > 0) {
+      const histId = byDate.articles[0].id;
+      const histArtRes = await fetch(`http://localhost:8789/api/articles/${histId}`);
+      const histArt = await histArtRes.json();
+      if (!histArtRes.ok || histArt.article?.id !== histId) {
+        throw new Error(`Failed loading historical article ${histId}: ${histArtRes.status}`);
+      }
+      console.log(
+        `[PASS] GET /api/news/by-date?day=${pastDay} returned ${byDate.articles.length} stories & ${byDate.questions.length} MCQs (article detail OK)`,
+      );
+    } else {
+      console.log(`[PASS] GET /api/news/by-date?day=${pastDay} responded cleanly with 0 stories (offline or empty upstream)`);
+    }
+
     console.log('\n[SUCCESS] All stateless API verification checks passed!');
   } finally {
     proc.kill('SIGTERM');

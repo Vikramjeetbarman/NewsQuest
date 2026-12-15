@@ -1,3 +1,4 @@
+import { analyzeArticle } from '../nlp/analyze.js';
 import { HONORIFICS, ROLE_POOL } from '../nlp/gazetteer.js';
 import { normKey } from '../nlp/text.js';
 import { getArticle, getArticles, putQuestions } from '../services/newsStore.js';
@@ -91,4 +92,56 @@ export function generateFor(articleIds, { isDemo = null } = {}) {
     }
   }
   return saveQuestions(qs, 'engine');
+}
+
+export function buildDateBundle(rawItems) {
+  if (!rawItems?.length) return { articles: [], questions: [] };
+  const now = Date.now();
+  const articles = rawItems.map((it) => {
+    const an = analyzeArticle(it);
+    return {
+      id: it.id,
+      source: it.source,
+      section: it.section,
+      feedId: it.feedId || null,
+      title: it.title,
+      titleKey: it.titleKey,
+      link: it.link,
+      description: it.description,
+      content: it.content || '',
+      image: it.image || null,
+      author: it.author || null,
+      publishedAt: it.publishedAt,
+      fetchedAt: now,
+      summary: an.summary,
+      keywords: an.keywords,
+      entities: an.entities,
+      isDemo: false,
+      deep: false,
+      ai: false,
+    };
+  });
+
+  const pools = buildPools([...articles, ...getArticles().slice(0, 60)]);
+  const qMap = new Map();
+  const addQ = (q) => {
+    if (q && q.answer >= 0 && !qMap.has(q.id)) qMap.set(q.id, { ...q, origin: q.origin || 'engine' });
+  };
+
+  for (const a of articles) {
+    for (const q of generateArticleQuestions(a, pools)) addQ(q);
+  }
+
+  const touched = new Set(articles.map((a) => a.section));
+  for (const section of touched) {
+    const secArticles = articles
+      .filter((a) => a.section === section)
+      .sort((x, y) => y.publishedAt - x.publishedAt)
+      .slice(0, 24);
+    for (let i = 0; i < 3; i++) {
+      addQ(generateMatchQuestion(section, secArticles, `date:${secArticles[0]?.id || ''}:${i}`));
+    }
+  }
+
+  return { articles, questions: [...qMap.values()] };
 }

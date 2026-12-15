@@ -2,14 +2,23 @@ import { Router } from 'express';
 import { config } from '../config.js';
 import { buildDigest } from '../nlp/analyze.js';
 import { truncate } from '../nlp/text.js';
-import { QUESTION_TYPES } from '../quiz/engine.js';
+import { QUESTION_TYPES, buildDateBundle } from '../quiz/engine.js';
 import { aiEnabled } from '../services/ai.js';
 import { SECTIONS, SOURCES } from '../services/feeds.js';
-import { feedState } from '../services/fetcher.js';
+import { feedState, fetchStoriesForDate } from '../services/fetcher.js';
 import { sseHandler } from '../services/live.js';
-import { getArticle, getArticles, getQuestionsForArticle, getQuestionsForScope, getStoreVersion } from '../services/newsStore.js';
+import {
+  findInDateBundles,
+  getArticle,
+  getArticles,
+  getDateBundle,
+  getQuestionsForArticle,
+  getQuestionsForScope,
+  getStoreVersion,
+  setDateBundle,
+} from '../services/newsStore.js';
 import { deepenArticle, demoScope, enhanceWithAI, publicStatus, runCycle } from '../services/pipeline.js';
-import { HttpError, asyncH, rateLimit, vEnum, vInt, vStr } from '../util.js';
+import { HttpError, asyncH, dayKey, rateLimit, vEnum, vInt, vStr } from '../util.js';
 
 export const newsRouter = Router();
 
@@ -144,6 +153,51 @@ newsRouter.get(
   }),
 );
 
+const byDateLimiter = rateLimit({ windowMs: 60_000, max: 18, key: 'by-date' });
+const dateInFlight = new Map();
+
+function validateHistoricalDay(raw) {
+  const day = String(raw || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new HttpError(400, 'Invalid date format (expected YYYY-MM-DD)');
+  const [y, m, d] = day.split('-').map(Number);
+  const parsed = new Date(Date.UTC(y, m - 1, d));
+  if (parsed.getUTCFullYear() !== y || parsed.getUTCMonth() + 1 !== m || parsed.getUTCDate() !== d) {
+    throw new HttpError(400, 'Invalid calendar date');
+  }
+  const today = dayKey();
+  if (day > today) throw new HttpError(400, 'Future dates are not available');
+  const ageDays = (Date.parse(`${today}T00:00:00Z`) - parsed.getTime()) / 86_400_000;
+  if (ageDays > 366) throw new HttpError(400, 'Please pick a date within the last 12 months');
+  return day;
+}
+
+newsRouter.get(
+  '/news/by-date',
+  byDateLimiter,
+  asyncH(async (req, res) => {
+    const day = validateHistoricalDay(req.query.day);
+    const cached = getDateBundle(day);
+    if (cached && (cached.articles.length > 0 || Date.now() - cached.fetchedAt < 120_000)) {
+      return res.json({ day, articles: cached.articles, questions: cached.questions, cached: true });
+    }
+    let pending = dateInFlight.get(day);
+    if (!pending) {
+      pending = (async () => {
+        try {
+          const rawItems = await fetchStoriesForDate(day);
+          const built = buildDateBundle(rawItems);
+          return setDateBundle(day, { day, ...built, fetchedAt: Date.now() });
+        } finally {
+          dateInFlight.delete(day);
+        }
+      })();
+      dateInFlight.set(day, pending);
+    }
+    const bundle = await pending;
+    res.json({ day, articles: bundle.articles, questions: bundle.questions, cached: false });
+  }),
+);
+
 newsRouter.get(
   '/news/ticker',
   asyncH(async (_req, res) => {
@@ -215,18 +269,40 @@ newsRouter.get(
   }),
 );
 
+function cardWithCount(a, count) {
+  return {
+    id: a.id,
+    source: a.source,
+    section: a.section,
+    title: a.title,
+    description: truncate(a.description, 320),
+    image: a.image,
+    link: a.link || null,
+    publishedAt: a.publishedAt,
+    tldr: a.summary?.tldr || '',
+    readingTime: a.summary?.readingTime || 1,
+    keywords: (a.keywords || []).slice(0, 4).map((k) => k.text),
+    questionCount: count,
+    isDemo: a.isDemo,
+    deep: a.deep,
+    ai: a.ai,
+  };
+}
+
 function loadArticle(id) {
   if (!ID.test(id)) throw new HttpError(404, 'Article not found');
   const a = getArticle(id);
-  if (!a) throw new HttpError(404, 'Article not found');
-  return a;
+  if (a) return { a, fromDate: null };
+  const dateMatch = findInDateBundles(id);
+  if (dateMatch) return { a: dateMatch.article, fromDate: dateMatch };
+  throw new HttpError(404, 'Article not found');
 }
 
 newsRouter.get(
   '/articles/:id',
   asyncH(async (req, res) => {
-    const a = loadArticle(req.params.id);
-    const artQs = getQuestionsForArticle(a.id);
+    const { a, fromDate } = loadArticle(req.params.id);
+    const artQs = fromDate ? fromDate.questions : getQuestionsForArticle(a.id);
     const breakdownMap = new Map();
     for (const q of artQs) {
       const k = `${q.type}:${q.difficulty}`;
@@ -238,13 +314,17 @@ newsRouter.get(
 
     const version = getStoreVersion();
     let relatedCards = [];
-    const cached = relatedCache.get(a.id);
+    const cached = !fromDate ? relatedCache.get(a.id) : null;
     if (cached && cached.version === version && Date.now() - cached.at < 10 * 60_000) {
       relatedCards = cached.cards;
     } else {
       const keyEnts = (x) => (x.entities || []).filter((e) => !['MISC', 'TERM'].includes(e.type) && e.text !== 'India');
       const ents = new Set(keyEnts(a).slice(0, 6).map((e) => e.text.toLowerCase()));
-      const related = getArticles({ isDemo: a.isDemo })
+      const pool = fromDate ? fromDate.bundle.articles : getArticles({ isDemo: a.isDemo });
+      const dateQCounts = fromDate
+        ? fromDate.bundle.questions.reduce((m, q) => m.set(q.articleId, (m.get(q.articleId) || 0) + 1), new Map())
+        : null;
+      const related = pool
         .filter((o) => o.id !== a.id)
         .slice(0, 40)
         .map((o) => {
@@ -257,19 +337,22 @@ newsRouter.get(
         .slice(0, 4)
         .map((x) => x.o);
 
-      relatedCards = related.map(card);
-      if (relatedCache.size > 200) relatedCache.clear();
-      relatedCache.set(a.id, { at: Date.now(), version, cards: relatedCards });
+      relatedCards = related.map((o) => (dateQCounts ? cardWithCount(o, dateQCounts.get(o.id) || 0) : card(o)));
+      if (!fromDate) {
+        if (relatedCache.size > 200) relatedCache.clear();
+        relatedCache.set(a.id, { at: Date.now(), version, cards: relatedCards });
+      }
     }
 
-    const main = card(a);
+    const main = fromDate ? cardWithCount(a, artQs.length) : card(a);
+    const isHistorical = String(a.feedId || '').startsWith('hist-');
     res.json({
       article: { ...main, content: a.content || a.description, summary: a.summary, keywords: a.keywords, entities: a.entities, author: a.author },
       questions: { total: artQs.length, breakdown: qs },
       related: relatedCards,
       read: false,
-      canDeepRead: a.source === 'pib' && !a.isDemo && !a.deep && config.fullTextMode !== 'off',
-      canAi: aiEnabled(),
+      canDeepRead: a.source === 'pib' && !a.isDemo && !a.deep && !isHistorical && config.fullTextMode !== 'off',
+      canAi: aiEnabled() && !isHistorical,
     });
   }),
 );

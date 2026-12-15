@@ -227,6 +227,8 @@ export function NewsPage() {
   const [items, setItems] = useState<Card[] | null>(null);
   const [total, setTotal] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [searchingDate, setSearchingDate] = useState(false);
+  const [dateMessage, setDateMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => setSearch(q), [q]);
@@ -237,32 +239,58 @@ export function NewsPage() {
 
   useEffect(() => {
     const ac = new AbortController();
+    let cancelled = false;
     setDigest(null);
     setItems(null);
     setError(null);
+    setSearchingDate(false);
+    setDateMessage(null);
 
-    if (!q) {
-      api
-        .digest(section ?? 'all', { signal: ac.signal }, selectedDay ?? undefined)
-        .then(setDigest)
-        .catch((e: unknown) => {
-          if (e instanceof DOMException && e.name === 'AbortError') return;
-          if (e instanceof Error) setError(e.message);
-        });
-    }
+    const load = async () => {
+      try {
+        if (selectedDay) {
+          const probe = await api.news({ day: selectedDay, limit: 1 }, { signal: ac.signal });
+          if (cancelled || ac.signal.aborted) return;
+          if (probe.total === 0) {
+            setSearchingDate(true);
+            const fetched = await api.fetchNewsByDate(selectedDay);
+            if (cancelled || ac.signal.aborted) return;
+            setSearchingDate(false);
+            if (fetched.error) setDateMessage(fetched.error);
+            if (fetched.count > 0) {
+              void api
+                .newsDates(section ?? undefined)
+                .then((d) => {
+                  if (!cancelled) setAvailableDates(d);
+                })
+                .catch(() => {});
+            }
+          }
+        }
 
-    api
-      .news({ section: section ?? undefined, q: q || undefined, day: selectedDay ?? undefined, limit: 24 }, { signal: ac.signal })
-      .then((r) => {
-        setItems(r.items);
-        setTotal(r.total);
-      })
-      .catch((e: unknown) => {
+        const [newsRes, digestRes] = await Promise.all([
+          api.news({ section: section ?? undefined, q: q || undefined, day: selectedDay ?? undefined, limit: 24 }, { signal: ac.signal }),
+          !q ? api.digest(section ?? 'all', { signal: ac.signal }, selectedDay ?? undefined) : Promise.resolve(null),
+        ]);
+        if (cancelled || ac.signal.aborted) return;
+        setItems(newsRes.items);
+        setTotal(newsRes.total);
+        if (digestRes) setDigest(digestRes);
+      } catch (e: unknown) {
+        if (cancelled || ac.signal.aborted) return;
         if (e instanceof DOMException && e.name === 'AbortError') return;
+        setSearchingDate(false);
         if (e instanceof Error) setError(e.message);
-      });
+        setItems([]);
+      }
+    };
 
-    return () => ac.abort();
+    void load();
+
+    return () => {
+      cancelled = true;
+      ac.abort();
+    };
   }, [section, q, selectedDay, newsVersion]);
 
   const loadMore = useCallback(async () => {
@@ -387,9 +415,15 @@ export function NewsPage() {
 
       {error && <div className="card !bg-danger p-4 text-sm font-semibold text-black">{error}</div>}
 
+      {searchingDate && (
+        <div className="card border-mauve/40 bg-bronze/25 px-4 py-3 text-xs font-semibold text-peach">
+          Searching news sources &amp; generating briefs and quiz questions for {selectedDay}…
+        </div>
+      )}
+
       {!q && (
         digest ? (
-          <BriefSection digest={digest} section={section ?? 'all'} day={selectedDay} />
+          items && items.length > 0 ? <BriefSection digest={digest} section={section ?? 'all'} day={selectedDay} /> : null
         ) : (
           <Skeleton className="h-60 w-full" />
         )
@@ -411,14 +445,29 @@ export function NewsPage() {
         ) : items.length ? (
           <SwipeStoryDeck items={items} hasMore={items.length < total} onReachEnd={loadMore} />
         ) : (
-          <EmptyState icon={<Search className="h-6 w-6" />} title={selectedDay ? `No stories on ${selectedDay}` : 'Nothing found'}>
+          <EmptyState icon={<Search className="h-6 w-6" />} title={selectedDay ? `No stories found for ${selectedDay}` : 'Nothing found'}>
             {selectedDay ? (
-              <>
-                No archived stories match this calendar date.{' '}
-                <button type="button" onClick={() => selectDay(null)} className="font-semibold text-mauve underline">
-                  Show all dates
-                </button>
-              </>
+              <div className="space-y-2">
+                <p>
+                  {dateMessage === 'offline'
+                    ? 'You appear to be offline. Connect to the internet to fetch earlier dates.'
+                    : dateMessage
+                    ? dateMessage
+                    : section
+                    ? `No ${info?.label || section} stories were returned from news sources for this date.`
+                    : 'News sources did not return stories for this date.'}
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  {section && (
+                    <button type="button" onClick={() => nav(`/news?date=${encodeURIComponent(selectedDay)}`)} className="font-semibold text-mauve underline">
+                      Try All sections
+                    </button>
+                  )}
+                  <button type="button" onClick={() => selectDay(null)} className="font-semibold text-mauve underline">
+                    Show all dates
+                  </button>
+                </div>
+              </div>
             ) : (
               'Try a different keyword or section.'
             )}
@@ -426,7 +475,7 @@ export function NewsPage() {
         )}
       </section>
 
-      {!q && digest && <DigestRest digest={digest} />}
+      {!q && digest && items && items.length > 0 && <DigestRest digest={digest} />}
     </div>
   );
 }

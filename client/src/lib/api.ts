@@ -6,6 +6,7 @@ import {
   deleteLocalAccount,
   exportCurrentBackup,
   exportVaultFile,
+  fetchNewsByDate,
   finishLocalQuiz,
   getAccountProfiles,
   getArticleDetail,
@@ -79,6 +80,7 @@ export const api = {
 
   meta: (_opts?: RequestOptions) => getMeta(),
   newsDates: (section?: SectionKey) => getAvailableNewsDates(section),
+  fetchNewsByDate: (day: string) => fetchNewsByDate(day),
   news: (o: { section?: SectionKey; source?: SourceKey; q?: string; day?: string; limit?: number; offset?: number } = {}, _opts?: RequestOptions) =>
     getNews(o),
   ticker: (_opts?: RequestOptions) => getTicker(),

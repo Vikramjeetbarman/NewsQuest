@@ -28,6 +28,10 @@ function fmtShort(day: string) {
 
 export function DateCalendarPicker({ availableDates, selectedDay, onSelectDay }: DateCalendarPickerProps) {
   const [open, setOpen] = useState(false);
+  const todayStr = useMemo(
+    () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(Date.now()),
+    [],
+  );
 
   const countMap = useMemo(() => new Map(availableDates.map((d) => [d.day, d.count])), [availableDates]);
 
@@ -149,23 +153,34 @@ export function DateCalendarPicker({ availableDates, selectedDay, onSelectDay }:
                 {monthCells.map((cell, i) => {
                   if (!cell) return <div key={`empty-${i}`} />;
                   const isSelected = selectedDay === cell.day;
+                  const isFuture = cell.day > todayStr;
                   const hasNews = cell.count > 0;
                   return (
                     <button
                       key={cell.day}
                       type="button"
+                      disabled={isFuture}
                       onClick={() => {
+                        if (isFuture) return;
                         onSelectDay(isSelected ? null : cell.day);
                         setOpen(false);
                       }}
-                      title={hasNews ? `${cell.day}: ${cell.count} stories` : `${cell.day}: no stories`}
+                      title={
+                        isFuture
+                          ? `${cell.day} (upcoming)`
+                          : hasNews
+                          ? `${cell.day}: ${cell.count} stories`
+                          : `${cell.day}: tap to fetch news & quiz`
+                      }
                       className={cx(
                         'relative flex h-10 flex-col items-center justify-center rounded-lg border text-xs font-semibold transition',
-                        isSelected
+                        isFuture
+                          ? 'cursor-not-allowed border-transparent text-slate-700 opacity-50'
+                          : isSelected
                           ? 'border-mauve bg-mauve text-peach shadow-hard-sm'
                           : hasNews
                           ? 'border-mauve/50 bg-bronze/35 text-white hover:border-mauve hover:bg-bronze'
-                          : 'border-transparent text-slate-500 hover:border-mauve/25 hover:text-slate-300',
+                          : 'border-transparent text-slate-400 hover:border-mauve/35 hover:text-white',
                       )}
                     >
                       <span>{cell.num}</span>
@@ -183,7 +198,7 @@ export function DateCalendarPicker({ availableDates, selectedDay, onSelectDay }:
               </div>
 
               <div className="mt-3 flex items-center justify-between border-t border-mauve/20 pt-2 text-[11px] text-slate-400">
-                <span>Dot = date has archived stories</span>
+                <span>Tap any past date to fetch news · Dot = ready</span>
                 {selectedDay && (
                   <span className="font-mono font-bold text-white">{selectedDay}</span>
                 )}

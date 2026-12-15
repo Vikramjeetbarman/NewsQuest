@@ -304,6 +304,9 @@ async function verifyPin(pin: string, stored: string): Promise<boolean> {
 // ---------- In-memory runtime cache backed by Demo Archive + SQLite live cache ----------
 let liveArticles: EngineArticle[] = [];
 let liveQuestions: EngineQuestion[] = [];
+const MAX_DATE_ARCHIVE_CACHE = 10;
+const dateArchiveCache = new Map<string, { articles: EngineArticle[]; questions: EngineQuestion[]; fetchedAt: number }>();
+const dateArchiveInFlight = new Map<string, Promise<{ day: string; count: number; error?: string }>>();
 let serverStatus: PipelineStatus = {
   running: false,
   lastRun: null,
@@ -483,15 +486,90 @@ export async function getMeta(): Promise<Meta> {
   };
 }
 
+function setCachedDateArchive(day: string, articles: EngineArticle[], questions: EngineQuestion[]) {
+  dateArchiveCache.delete(day);
+  dateArchiveCache.set(day, { articles, questions, fetchedAt: Date.now() });
+  while (dateArchiveCache.size > MAX_DATE_ARCHIVE_CACHE) {
+    const oldest = dateArchiveCache.keys().next().value;
+    if (oldest) dateArchiveCache.delete(oldest);
+    else break;
+  }
+}
+
+function mergedScopeForDay(day?: string): { articles: EngineArticle[]; questions: EngineQuestion[] } {
+  const base = activeScope();
+  if (!day) return base;
+  const cached = dateArchiveCache.get(day);
+  if (!cached || !cached.articles.length) return base;
+  const artMap = new Map<string, EngineArticle>();
+  for (const a of cached.articles) artMap.set(a.id, a);
+  for (const a of base.articles) if (!artMap.has(a.id)) artMap.set(a.id, a);
+  const qMap = new Map<string, EngineQuestion>();
+  for (const q of cached.questions) qMap.set(q.id, q);
+  for (const q of base.questions) if (!qMap.has(q.id)) qMap.set(q.id, q);
+  return {
+    articles: [...artMap.values()].sort((a, b) => b.publishedAt - a.publishedAt),
+    questions: [...qMap.values()],
+  };
+}
+
+export async function fetchNewsByDate(day: string): Promise<{ day: string; count: number; error?: string }> {
+  await initLocalApp();
+  const cached = dateArchiveCache.get(day);
+  if (cached && (cached.articles.length > 0 || Date.now() - cached.fetchedAt < 60_000)) {
+    return { day, count: cached.articles.length };
+  }
+  const existing = dateArchiveInFlight.get(day);
+  if (existing) return existing;
+
+  const base = getConfiguredApiBase();
+  if (base === null) {
+    return { day, count: 0, error: 'offline' };
+  }
+
+  const p = (async () => {
+    try {
+      const res = await fetch(`${base}/api/news/by-date?day=${encodeURIComponent(day)}`, {
+        signal: AbortSignal.timeout(25_000),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        error?: string;
+        articles?: EngineArticle[];
+        questions?: EngineQuestion[];
+      } | null;
+      if (!res.ok || !data) {
+        return { day, count: 0, error: data?.error || 'Could not search news sources for this date' };
+      }
+      const arts = Array.isArray(data.articles) ? data.articles : [];
+      const qs = Array.isArray(data.questions) ? data.questions : [];
+      setCachedDateArchive(day, arts, qs);
+      return { day, count: arts.length };
+    } catch {
+      return { day, count: 0, error: 'Could not reach news sources right now' };
+    } finally {
+      dateArchiveInFlight.delete(day);
+    }
+  })();
+  dateArchiveInFlight.set(day, p);
+  return p;
+}
+
 export async function getAvailableNewsDates(section?: SectionKey): Promise<{ day: string; count: number }[]> {
   await initLocalApp();
   const { articles } = activeScope();
   const counts = new Map<string, number>();
-  for (const a of articles) {
-    if (section && a.section !== section) continue;
-    const d = dayKey(a.publishedAt);
-    counts.set(d, (counts.get(d) || 0) + 1);
-  }
+  const seen = new Set<string>();
+  const addAll = (list: EngineArticle[]) => {
+    for (const a of list) {
+      if (seen.has(a.id)) continue;
+      seen.add(a.id);
+      if (section && a.section !== section) continue;
+      const d = dayKey(a.publishedAt);
+      counts.set(d, (counts.get(d) || 0) + 1);
+    }
+  };
+  addAll(articles);
+  for (const b of dateArchiveCache.values()) addAll(b.articles);
   return [...counts.entries()]
     .sort((a, b) => (a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0))
     .map(([day, count]) => ({ day, count }));
@@ -499,7 +577,7 @@ export async function getAvailableNewsDates(section?: SectionKey): Promise<{ day
 
 export async function getNews(o: { section?: SectionKey; source?: SourceKey; q?: string; day?: string; limit?: number; offset?: number } = {}) {
   await initLocalApp();
-  const { articles, questions } = activeScope();
+  const { articles, questions } = mergedScopeForDay(o.day);
   const counts = questionCountsMap(questions);
   const needle = o.q ? o.q.toLowerCase() : null;
   const filtered = articles.filter((a) => {
@@ -562,25 +640,40 @@ export async function getTrending(): Promise<Trending> {
 
 export async function getDigest(section: SectionKey | 'all', day?: string): Promise<Digest> {
   await initLocalApp();
-  const { articles } = activeScope();
+  const { articles } = mergedScopeForDay(day);
   const base = day ? articles.filter((a) => dayKey(a.publishedAt) === day) : articles;
   const rows = section === 'all' ? base.slice(0, 80) : base.filter((a) => a.section === section).slice(0, 60);
   return { section, generatedAt: Date.now(), ...(buildDigest(rows) as Omit<Digest, 'section' | 'generatedAt'>) };
 }
 
+function findDateArchiveForArticle(id: string) {
+  for (const b of dateArchiveCache.values()) {
+    const a = b.articles.find((x) => x.id === id);
+    if (a) return { article: a, bundle: b };
+  }
+  return null;
+}
+
 function findArticleAny(id: string): EngineArticle | null {
   const live = liveArticles.find((a) => a.id === id);
   if (live) return live;
+  const hist = findDateArchiveForArticle(id);
+  if (hist) return hist.article;
   return getDemoBundle().articles.find((a) => a.id === id) || null;
 }
 
 export async function getArticleDetail(id: string): Promise<ArticleResponse> {
   await initLocalApp();
-  const a = findArticleAny(id);
+  const live = liveArticles.find((a) => a.id === id);
+  const hist = !live ? findDateArchiveForArticle(id) : null;
+  const demo = !live && !hist ? getDemoBundle().articles.find((a) => a.id === id) : null;
+  const a = live || hist?.article || demo;
   if (!a) throw new Error('Article not found');
-  const { articles, questions } = activeScope();
-  const counts = questionCountsMap(questions);
-  const artQs = (a.isDemo ? getDemoBundle().questions : liveQuestions).filter((q) => q.articleId === a.id);
+
+  const poolArticles = hist ? hist.bundle.articles : a.isDemo ? getDemoBundle().articles : activeScope().articles;
+  const poolQuestions = hist ? hist.bundle.questions : a.isDemo ? getDemoBundle().questions : liveQuestions;
+  const counts = questionCountsMap(poolQuestions);
+  const artQs = poolQuestions.filter((q) => q.articleId === a.id);
 
   const bMap = new Map<string, { type: string; difficulty: Difficulty; n: number }>();
   for (const q of artQs) {
@@ -592,7 +685,7 @@ export async function getArticleDetail(id: string): Promise<ArticleResponse> {
 
   const keyEnts = (x: EngineArticle) => (x.entities || []).filter((e) => !['MISC', 'TERM'].includes(e.type) && e.text !== 'India');
   const ents = new Set(keyEnts(a).slice(0, 6).map((e) => e.text.toLowerCase()));
-  const related = (a.isDemo ? getDemoBundle().articles : articles)
+  const related = poolArticles
     .filter((o) => o.id !== a.id)
     .slice(0, 40)
     .map((o) => {
@@ -608,14 +701,15 @@ export async function getArticleDetail(id: string): Promise<ArticleResponse> {
   const user = await getActiveAccount();
   const read = user ? (await getReads(user.id)).some((r) => r.articleId === a.id) : false;
   const main = toCard(a, counts);
+  const isHistorical = String(a.feedId || '').startsWith('hist-');
 
   return {
     article: { ...main, content: a.content || a.description, summary: a.summary, keywords: a.keywords, entities: a.entities, author: a.author },
     questions: { total: artQs.length, breakdown: [...bMap.values()] },
     related,
     read,
-    canDeepRead: a.source === 'pib' && !a.isDemo && !a.deep && serverFullTextMode !== 'off' && getConfiguredApiBase() !== null,
-    canAi: serverAiEnabled && getConfiguredApiBase() !== null,
+    canDeepRead: a.source === 'pib' && !a.isDemo && !a.deep && !isHistorical && serverFullTextMode !== 'off' && getConfiguredApiBase() !== null,
+    canAi: serverAiEnabled && !isHistorical && getConfiguredApiBase() !== null,
   };
 }
 
@@ -982,7 +1076,14 @@ async function pickQuizQuestions(
   count: number,
   perArticle = 2,
 ): Promise<EngineQuestion[]> {
-  const { articles, questions } = activeScope();
+  let { articles, questions } = mergedScopeForDay(filters.day);
+  if (filters.articleId) {
+    const hist = findDateArchiveForArticle(filters.articleId);
+    if (hist) {
+      articles = [...hist.bundle.articles, ...articles];
+      questions = [...hist.bundle.questions, ...questions];
+    }
+  }
   const pubMap = new Map(articles.map((a) => [a.id, a.publishedAt]));
   const secSet = filters.sections?.length ? new Set(filters.sections) : null;
   const diffSet = filters.difficulties?.length ? new Set(filters.difficulties) : null;
@@ -1581,7 +1682,13 @@ function findQuestionAnywhere(qid: string): EngineQuestion | null {
     const found = s.questions.find((q) => q.id === qid);
     if (found) return found;
   }
-  return liveQuestions.find((q) => q.id === qid) || getDemoBundle().questions.find((q) => q.id === qid) || null;
+  const live = liveQuestions.find((q) => q.id === qid);
+  if (live) return live;
+  for (const b of dateArchiveCache.values()) {
+    const found = b.questions.find((q) => q.id === qid);
+    if (found) return found;
+  }
+  return getDemoBundle().questions.find((q) => q.id === qid) || null;
 }
 
 export async function saveToVault(questionId: string, note = ''): Promise<{ ok: true; achievements: Achievement[] }> {

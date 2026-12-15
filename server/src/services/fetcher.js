@@ -207,3 +207,106 @@ export async function fetchFullText(link) {
   }
   throw new HttpError(502, 'Too many redirects');
 }
+
+function mapHistoricalSource(rawUrl) {
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase();
+    if (host === 'static.pib.gov.in') return null;
+    if (host === 'pib.gov.in' || host.endsWith('.pib.gov.in')) return 'pib';
+    if (host === 'thehindu.com' || host.endsWith('.thehindu.com')) return 'hindu';
+    if (host === 'timesofindia.indiatimes.com' || host.endsWith('.timesofindia.indiatimes.com')) return 'toi';
+  } catch {}
+  return null;
+}
+
+function addDaysUtc(day, delta) {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + delta)).toISOString().slice(0, 10);
+}
+
+export async function fetchStoriesForDate(day) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return [];
+  const nextDay = addDaysUtc(day, 1);
+  const query = `(site:pib.gov.in+OR+site:thehindu.com+OR+site:timesofindia.indiatimes.com)+after:${day}+before:${nextDay}`;
+  const url = `https://news.google.com/rss/search?q=${query}&hl=en-IN&gl=IN&ceid=IN:en`;
+
+  let body = '';
+  try {
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent': UA,
+        Accept: 'application/rss+xml, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.5',
+      },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) return [];
+    body = (await res.text()).slice(0, 6_000_000);
+    if (!/^\s*(<\?xml|<rss|<feed)/i.test(body)) return [];
+  } catch {
+    return [];
+  }
+
+  const doc = parser.parse(body);
+  const rawItems = asArray(doc?.rss?.channel?.item ?? doc?.feed?.entry);
+  const dayStart = Date.parse(`${day}T00:00:00+05:30`);
+  const dayEnd = Date.parse(`${day}T23:59:59+05:30`);
+  const dayMid = Date.parse(`${day}T12:00:00+05:30`);
+
+  const byId = new Map();
+  const seenTitles = new Set();
+
+  for (const item of rawItems) {
+    const source = mapHistoricalSource(item?.source?.['@_url'] || '');
+    if (!source) continue;
+
+    const rawTitle = stripHtml(txt(item.title)).replace(
+      /\s+-\s+(Press Information Bureau|The Hindu|The Times of India|Times of India|PIB)\s*$/i,
+      '',
+    );
+    const title = cleanTitle(rawTitle);
+    const link = httpUrl(txt(item.link) || txt(item.guid));
+    if (!title || !link || title.length < 12) continue;
+
+    const titleKey = normKey(title).slice(0, 120);
+    if (!titleKey || seenTitles.has(titleKey)) continue;
+
+    let published = Date.parse(txt(item.pubDate) || txt(item.published));
+    if (!Number.isFinite(published)) published = dayMid;
+    if (published < dayStart) {
+      if (dayStart - published > 48 * 3_600_000) continue;
+      published = dayStart + 60_000;
+    } else if (published > dayEnd) {
+      if (published - dayEnd > 48 * 3_600_000) continue;
+      published = dayEnd - 60_000;
+    }
+
+    const rawDesc = txt(item.description).replace(/<font[^>]*>[\s\S]*?<\/font>/gi, ' ');
+    const cleanedDesc = stripHtml(rawDesc).trim();
+    const extraUseful =
+      cleanedDesc.length > title.length + 25 && !cleanedDesc.toLowerCase().startsWith(title.toLowerCase())
+        ? cleanedDesc.slice(0, 2500)
+        : title;
+
+    const id = hash(`hist:${day}:${normLink(link)}:${titleKey}`);
+    if (byId.has(id)) continue;
+    seenTitles.add(titleKey);
+
+    byId.set(id, {
+      id,
+      source,
+      section: classifySection(title, extraUseful),
+      feedId: `hist-${source}`,
+      title,
+      titleKey,
+      link,
+      description: extraUseful,
+      content: '',
+      image: extractImage(item, rawDesc),
+      author: null,
+      publishedAt: published,
+    });
+    if (byId.size >= 50) break;
+  }
+
+  return [...byId.values()].sort((a, b) => b.publishedAt - a.publishedAt);
+}
