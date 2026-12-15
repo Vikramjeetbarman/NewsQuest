@@ -1,8 +1,10 @@
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   Award,
+  BarChart3,
   BookOpen,
   Bookmark,
+  ChevronDown,
   Coins,
   Crown,
   Download,
@@ -11,6 +13,7 @@ import {
   LogIn,
   Pencil,
   Radio,
+  Settings,
   ShieldCheck,
   Target,
   Trash2,
@@ -49,6 +52,9 @@ import {
 } from '../lib/sections';
 import type { Profile } from '../lib/types';
 
+type ProfilePanel = 'stats' | 'saved' | 'achievements' | 'matches' | 'settings';
+type ChartView = 'radar' | 'activity' | 'types';
+
 export function ProfilePage() {
   const { user, loading: authLoading, setUser, deleteAccount, importBackup } = useAuth();
   const { meta } = useLive();
@@ -62,6 +68,8 @@ export function ProfilePage() {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
+  const [activePanel, setActivePanel] = useState<ProfilePanel | null>(null);
+  const [chartView, setChartView] = useState<ChartView>('radar');
 
   useEffect(() => {
     if (!user) return;
@@ -105,12 +113,9 @@ export function ProfilePage() {
 
   if (!p || !user)
     return (
-      <div className="space-y-6">
-        <Skeleton className="h-56 w-full rounded-3xl" />
-        <div className="grid gap-6 md:grid-cols-2">
-          <Skeleton className="h-80 rounded-3xl" />
-          <Skeleton className="h-80 rounded-3xl" />
-        </div>
+      <div className="space-y-4">
+        <Skeleton className="h-44 w-full rounded-3xl" />
+        <Skeleton className="h-16 w-full rounded-2xl" />
       </div>
     );
 
@@ -148,320 +153,388 @@ export function ProfilePage() {
     };
   });
 
-  const tiles = [
-    { icon: Gamepad2, label: 'Quizzes', value: u.stats.quizzes, color: 'text-violet-300' },
+  const compactTiles = [
     { icon: Target, label: 'Solved', value: u.stats.answered, color: 'text-sky-300' },
-    { icon: Flame, label: 'Best streak', value: u.bestStreak, color: 'text-orange-300', suffix: 'd' },
-    { icon: Zap, label: 'Max combo', value: u.stats.maxCombo, color: 'text-amber-300', prefix: '⚡' },
-    { icon: Crown, label: 'Perfect runs', value: u.stats.perfects, color: 'text-fuchsia-300' },
-    { icon: BookOpen, label: 'Stories read', value: p.reads, color: 'text-emerald-300' },
-    { icon: Bookmark, label: 'In vault', value: p.vault.total, color: 'text-cyan-300' },
+    { icon: Gamepad2, label: 'Quizzes', value: u.stats.quizzes, color: 'text-violet-300' },
+    { icon: BookOpen, label: 'Read', value: p.reads, color: 'text-emerald-300' },
     { icon: ShieldCheck, label: 'Mastered', value: p.vault.mastered, color: 'text-lime-300' },
   ];
 
+  const extraTiles = [
+    { icon: Flame, label: 'Best streak', value: u.bestStreak, color: 'text-orange-300', suffix: 'd' },
+    { icon: Zap, label: 'Max combo', value: u.stats.maxCombo, color: 'text-amber-300', prefix: '⚡' },
+    { icon: Crown, label: 'Perfect', value: u.stats.perfects, color: 'text-fuchsia-300' },
+    { icon: Bookmark, label: 'In vault', value: p.vault.total, color: 'text-cyan-300' },
+  ];
+
+  const togglePanel = (id: ProfilePanel) => setActivePanel((cur) => (cur === id ? null : id));
+
   return (
-    <div className="space-y-8">
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="card relative overflow-hidden p-6 sm:p-8">
-        <div className="relative flex flex-col items-center gap-6 md:flex-row md:items-center">
-          <div className="relative">
-            <button onClick={() => setPickAvatar(true)} className="group relative" aria-label="Change avatar">
-              <ProgressRing value={u.level.progress} size={132} stroke={8}>
-                <motion.span whileHover={{ scale: 1.1, rotate: 8 }} className="text-6xl">
-                  {u.avatar}
-                </motion.span>
-              </ProgressRing>
-            </button>
-            <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap bg-mauve px-3 py-0.5 font-condensed text-xs font-semibold uppercase tracking-[0.16em] text-peach">
-              Lvl {u.level.level}
-            </span>
-          </div>
-
-          <div className="flex-1 text-center md:text-left">
-            {editing ? (
-              <form onSubmit={submitName} className="flex max-w-sm gap-2">
-                <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={32} autoFocus aria-label="Display name" />
-                <button className="btn-primary py-2" disabled={busy || !name.trim()}>
-                  Save
-                </button>
-                <button type="button" className="btn-ghost py-2" onClick={() => setEditing(false)}>
-                  Cancel
-                </button>
-              </form>
-            ) : (
-              <h1 className="flex items-center justify-center gap-2 font-display text-4xl font-black text-white md:justify-start">
-                {u.displayName}
-                <button
-                  onClick={() => {
-                    setName(u.displayName);
-                    setEditing(true);
-                  }}
-                  className="text-slate-500 transition hover:text-white"
-                  aria-label="Edit display name"
-                >
-                  <Pencil className="h-4 w-4" />
-                </button>
-              </h1>
-            )}
-            <div className="mt-1 text-sm text-slate-400">
-              <span className="rounded-md border-2 border-mauve bg-bronze px-1.5 font-bold text-mauve">{u.level.title}</span> • @{u.username} • joined {timeAgo(u.createdAt)}
+    <div className="space-y-4">
+      {/* Compact Hero Card */}
+      <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} className="card relative overflow-hidden p-4 sm:p-5">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+          <div className="flex items-center gap-4">
+            <div className="relative shrink-0">
+              <button onClick={() => setPickAvatar(true)} className="group relative" aria-label="Change avatar">
+                <ProgressRing value={u.level.progress} size={86} stroke={6}>
+                  <span className="text-4xl">{u.avatar}</span>
+                </ProgressRing>
+              </button>
+              <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap bg-mauve px-2 py-0.5 font-condensed text-[10px] font-semibold uppercase tracking-[0.14em] text-peach">
+                Lvl {u.level.level}
+              </span>
             </div>
-            <div className="mt-4 max-w-md">
-              <div className="mb-1 flex justify-between text-xs text-slate-400">
-                <span>{u.xp.toLocaleString('en-IN')} XP total</span>
-                <span>
-                  {u.level.xpIntoLevel}/{u.level.xpForNext} to level {u.level.level + 1}
-                </span>
+
+            <div className="min-w-0 flex-1">
+              {editing ? (
+                <form onSubmit={submitName} className="flex flex-wrap gap-1.5">
+                  <input className="input !py-1.5 text-sm" value={name} onChange={(e) => setName(e.target.value)} maxLength={32} autoFocus aria-label="Display name" />
+                  <button className="btn-primary !px-3 !py-1.5 text-xs" disabled={busy || !name.trim()}>Save</button>
+                  <button type="button" className="btn-ghost !px-3 !py-1.5 text-xs" onClick={() => setEditing(false)}>Cancel</button>
+                </form>
+              ) : (
+                <h1 className="flex items-center gap-2 font-display text-2xl font-black text-white sm:text-3xl">
+                  <span className="truncate">{u.displayName}</span>
+                  <button
+                    onClick={() => {
+                      setName(u.displayName);
+                      setEditing(true);
+                    }}
+                    className="text-slate-500 transition hover:text-white"
+                    aria-label="Edit display name"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                </h1>
+              )}
+              <div className="mt-0.5 text-xs text-slate-400">
+                <span className="rounded border border-mauve bg-bronze px-1.5 py-0.5 font-bold text-mauve">{u.level.title}</span> @{u.username}
               </div>
-              <XPBar progress={u.level.progress} />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-3 gap-3 text-center">
-            {[
-              { icon: Award, label: 'Level', value: `${u.level.level}`, tone: 'bg-bronze text-mauve' },
-              { icon: Flame, label: 'Streak', value: `${u.streak}d`, tone: 'bg-mauve text-peach' },
-              { icon: Coins, label: 'Coins', value: u.coins, tone: 'bg-peach text-mauve' },
-            ].map((x) => (
-              <div key={x.label} className={cx('rounded-2xl border-2 border-mauve px-4 py-3 shadow-hard-sm', x.tone)}>
-                <x.icon className="mx-auto h-5 w-5" />
-                <div className="mt-1 font-display text-2xl font-black">{x.value}</div>
-                <div className="font-condensed text-[11px] font-semibold uppercase tracking-wider">{x.label}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </motion.div>
-
-      <motion.div
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.08 }}
-        className="card flex flex-col items-center gap-4 p-5 text-center sm:flex-row sm:text-left"
-      >
-        <div className={cx('grid h-14 w-14 shrink-0 place-items-center border-2 border-mauve', u.activeToday ? 'bg-mauve text-peach' : 'bg-sage text-mauve')}>
-          <Flame className="h-7 w-7" />
-        </div>
-        <div className="flex-1">
-          <div className="font-display text-xl font-black text-white">
-            {u.activeToday
-              ? `${u.streak}-day streak – today is done`
-              : u.streak > 0
-              ? `Keep your ${u.streak}-day streak alive`
-              : 'Start a streak today'}
-          </div>
-          <p className="text-sm text-slate-400">
-            {u.activeToday
-              ? 'Come back tomorrow and answer any question to keep it going.'
-              : 'Answer any question today – any mode, any section – to count the day.'}{' '}
-            Best: {u.bestStreak} {u.bestStreak === 1 ? 'day' : 'days'}.
-          </p>
-        </div>
-        {!u.activeToday && (
-          <button onClick={() => nav('/arena?mode=daily')} className="btn-cta shrink-0">
-            <Flame className="h-4 w-4" /> Play today
-          </button>
-        )}
-      </motion.div>
-
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        {tiles.map((t, i) => (
-          <motion.div
-            key={t.label}
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.05 * i }}
-            whileHover={{ y: -4 }}
-            className="card p-4"
-          >
-            <t.icon className={cx('h-5 w-5', t.color)} />
-            <div className="mt-2 font-display text-3xl font-black text-white">
-              {t.prefix}
-              <AnimatedNumber value={t.value} />
-              {t.suffix}
-            </div>
-            <div className="text-xs text-slate-500">{t.label}</div>
-          </motion.div>
-        ))}
-      </div>
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <motion.div initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} className="card p-6">
-          <div className="mb-2 flex items-center justify-between">
-            <h2 className="section-title">Section mastery</h2>
-            <span className="text-sm text-slate-400">
-              Overall <b className="text-white">{pct(accuracy)}</b>
-            </span>
-          </div>
-          <div className="flex justify-center">
-            <RadarChart axes={radar} size={340} />
-          </div>
-        </motion.div>
-        <motion.div initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} className="card space-y-6 p-6">
-          <div>
-            <h2 className="section-title mb-4">Activity</h2>
-            <Heatmap data={p.heatmap} weeks={20} />
-          </div>
-          <div>
-            <h3 className="label mb-3">Accuracy by difficulty</h3>
-            <BarList
-              rows={(Object.keys(DIFFICULTY_STYLE) as (keyof typeof DIFFICULTY_STYLE)[]).map((d) => {
-                const r = p.byDifficulty.find((x) => x.difficulty === d);
-                return { label: DIFFICULTY_STYLE[d].label, value: r?.correct ?? 0, total: r?.total ?? 0, color: DIFFICULTY_STYLE[d].color };
-              })}
-            />
-          </div>
-        </motion.div>
-      </div>
-
-      {p.byType.length > 0 && (
-        <motion.div initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} className="card p-6">
-          <h2 className="section-title mb-4">Question-type accuracy</h2>
-          <div className="grid gap-x-10 md:grid-cols-2">
-            <BarList
-              rows={[...p.byType]
-                .sort((a, b) => b.total - a.total)
-                .map((r, i) => ({
-                  label: meta?.questionTypes[r.type] ?? r.type,
-                  value: r.correct,
-                  total: r.total,
-                  color: PRINT_FILLS[i % PRINT_FILLS.length],
-                }))}
-            />
-          </div>
-        </motion.div>
-      )}
-
-      <div>
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="section-title flex items-center gap-2">
-            <Bookmark className="h-5 w-5" /> Saved questions
-          </h2>
-          <Link to="/vault" className="btn-ghost shrink-0 !py-2">
-            Open vault ({p.vault.total})
-          </Link>
-        </div>
-        {p.vault.recent.length ? (
-          <div className="card divide-y-2 divide-mauve/15">
-            {p.vault.recent.map((s) => (
-              <Link key={s.questionId} to="/vault" className="flex items-center gap-3 px-5 py-3 text-sm transition hover:bg-bronze/40">
-                {s.mastered ? (
-                  <ShieldCheck className="h-4 w-4 shrink-0 text-mauve" aria-label="Mastered" />
-                ) : (
-                  <Bookmark className="h-4 w-4 shrink-0 text-mauve" aria-label="Saved" />
-                )}
-                <span className="line-clamp-1 flex-1 text-slate-200">{s.prompt}</span>
-                <SectionBadge section={s.section} className="hidden sm:inline-flex" />
-                <span className="hidden shrink-0 text-xs text-slate-500 md:inline">{timeAgo(s.savedAt)}</span>
-              </Link>
-            ))}
-          </div>
-        ) : (
-          <EmptyState icon={<Bookmark className="h-6 w-6" />} title="Nothing saved yet">
-            After answering a question in a quiz, press <b>Save to Vault</b> to keep it for revision.
-          </EmptyState>
-        )}
-      </div>
-
-      <div>
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="section-title flex items-center gap-2">
-            <Award className="h-5 w-5 text-amber-300" /> Achievements
-          </h2>
-          <span className="text-sm text-slate-400">
-            {unlocked}/{p.achievements.length} unlocked
-          </span>
-        </div>
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-          {[...p.achievements]
-            .sort((a, b) => Number(Boolean(b.unlockedAt)) - Number(Boolean(a.unlockedAt)))
-            .map((a, i) => (
-              <AchievementCard key={a.id} a={a} index={i} />
-            ))}
-        </div>
-      </div>
-
-      <div>
-        <h2 className="section-title mb-4 flex items-center gap-2">
-          <TrendingUp className="h-5 w-5 text-sky-300" /> Recent matches
-        </h2>
-        {p.recent.length ? (
-          <div className="card divide-y-2 divide-mauve/15">
-            {p.recent.map((r) => {
-              const acc = r.total ? r.correct / r.total : 0;
-              return (
-                <div key={r.id} className="flex flex-wrap items-center gap-4 px-5 py-3 text-sm">
-                  <ProgressRing value={acc} size={40} stroke={5} color={PALETTE.wood}>
-                    <span className="text-[11px] font-bold text-white">{pct(acc)}</span>
-                  </ProgressRing>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate font-medium text-white">{r.label}</div>
-                    <div className="text-xs text-slate-500">
-                      {timeAgo(r.createdAt)} • {fmtDuration(r.durationMs)}
-                    </div>
-                  </div>
-                  <span className="text-slate-400">
-                    {r.correct}/{r.total}
-                  </span>
-                  <span className="flex items-center gap-1 text-violet-300">
-                    <Zap className="h-3.5 w-3.5" />+{r.xp}
-                  </span>
-                  <span className="flex items-center gap-1 text-orange-300">
-                    <Flame className="h-3.5 w-3.5" />
-                    {r.maxCombo}
+              <div className="mt-2.5 max-w-sm">
+                <div className="mb-1 flex justify-between text-[11px] text-slate-400">
+                  <span>{u.xp.toLocaleString('en-IN')} XP</span>
+                  <span>
+                    {u.level.xpIntoLevel}/{u.level.xpForNext} to Lvl {u.level.level + 1}
                   </span>
                 </div>
-              );
-            })}
+                <XPBar progress={u.level.progress} />
+              </div>
+            </div>
           </div>
-        ) : (
-          <EmptyState icon={<Gamepad2 className="h-6 w-6" />} title="No matches yet">
-            <Link to="/arena" className="text-violet-300 hover:underline">
-              Start your first quiz
-            </Link>
-          </EmptyState>
-        )}
+
+          {/* Right compact badges + streak action */}
+          <div className="flex items-center justify-between gap-2 border-t border-mauve/20 pt-3 sm:ml-auto sm:flex-col sm:items-end sm:border-t-0 sm:pt-0">
+            <div className="flex gap-2 text-center">
+              {[
+                { icon: Award, label: 'Accuracy', value: pct(accuracy), tone: 'bg-bronze text-mauve' },
+                { icon: Flame, label: 'Streak', value: `${u.streak}d`, tone: 'bg-mauve text-peach' },
+                { icon: Coins, label: 'Coins', value: u.coins, tone: 'bg-peach text-mauve' },
+              ].map((x) => (
+                <div key={x.label} className={cx('rounded-xl border-2 border-mauve px-2.5 py-1.5 shadow-hard-sm', x.tone)}>
+                  <div className="font-display text-base font-black leading-tight">{x.value}</div>
+                  <div className="font-condensed text-[9px] font-semibold uppercase tracking-wider">{x.label}</div>
+                </div>
+              ))}
+            </div>
+            {!u.activeToday ? (
+              <button onClick={() => nav('/arena?mode=daily')} className="btn-cta !min-h-0 !px-3.5 !py-1.5 !text-xs">
+                <Flame className="h-3.5 w-3.5" /> Play today
+              </button>
+            ) : (
+              <span className="text-[11px] font-semibold text-emerald-300">Streak done today ({u.streak}d)</span>
+            )}
+          </div>
+        </div>
+
+        {/* 4 compact overview tiles */}
+        <div className="mt-4 grid grid-cols-4 gap-2 border-t border-mauve/20 pt-3 text-center">
+          {compactTiles.map((t) => (
+            <div key={t.label} className="rounded-xl border border-mauve/25 bg-ink-900/60 px-2 py-2">
+              <div className="flex items-center justify-center gap-1 font-display text-lg font-black text-white sm:text-xl">
+                <t.icon className={cx('h-3.5 w-3.5', t.color)} />
+                <AnimatedNumber value={t.value} />
+              </div>
+              <div className="text-[10px] font-medium text-slate-400">{t.label}</div>
+            </div>
+          ))}
+        </div>
+      </motion.div>
+
+      {/* Compact Section Toggles — Zero Scroll Bloat */}
+      <div className="flex flex-wrap gap-2">
+        {[
+          { id: 'stats' as const, label: 'Charts & Stats', icon: BarChart3, badge: pct(accuracy) },
+          { id: 'saved' as const, label: 'Saved', icon: Bookmark, badge: `${p.vault.total}` },
+          { id: 'achievements' as const, label: 'Badges', icon: Award, badge: `${unlocked}/${p.achievements.length}` },
+          { id: 'matches' as const, label: 'Matches', icon: TrendingUp, badge: `${p.recent.length}` },
+          { id: 'settings' as const, label: 'Backup & Settings', icon: Settings, badge: 'Device' },
+        ].map((tab) => {
+          const active = activePanel === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => togglePanel(tab.id)}
+              className={cx(
+                'flex items-center gap-1.5 rounded-xl border-2 px-3 py-2 text-xs font-bold transition',
+                active
+                  ? 'border-mauve bg-mauve text-peach shadow-hard-sm'
+                  : 'border-mauve/40 bg-ink-900 text-slate-200 hover:border-mauve hover:text-white',
+              )}
+            >
+              <tab.icon className="h-3.5 w-3.5 text-bronze" />
+              <span>{tab.label}</span>
+              <span className={cx('rounded px-1.5 py-0.5 font-mono text-[10px]', active ? 'bg-peach/20 text-peach' : 'bg-bronze/25 text-slate-300')}>
+                {tab.badge}
+              </span>
+              <ChevronDown className={cx('h-3.5 w-3.5 transition-transform', active && 'rotate-180')} />
+            </button>
+          );
+        })}
       </div>
 
-      <div className="card space-y-4 p-6">
-        <h2 className="font-display text-xl font-bold text-white">Device storage, backup & settings</h2>
-        <p className="text-sm text-slate-400">
-          Your solved questions, XP, and starred Vault live on this phone. Export a JSON backup anytime to move your profile to a new phone.
-        </p>
-        <input ref={fileRef} type="file" accept=".json,application/json" className="hidden" onChange={onImport} />
-        <div className="flex flex-wrap gap-2.5">
-          <button
-            onClick={async () => {
-              try {
-                await api.exportBackup();
-                toast('Backup exported!', 'success');
-              } catch (e) {
-                toast((e as Error).message, 'error');
-              }
-            }}
-            className="btn-primary text-xs"
+      {/* Expandable Active Drawer */}
+      <AnimatePresence mode="wait">
+        {activePanel === 'stats' && (
+          <motion.div
+            key="stats"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            className="card space-y-4 p-4 sm:p-5"
           >
-            <Download className="h-4 w-4" /> Export backup (.json)
-          </button>
-          <button onClick={() => fileRef.current?.click()} disabled={busy} className="btn-ghost text-xs">
-            <Upload className="h-4 w-4" /> Import backup
-          </button>
-          <Link to="/login" className="btn-ghost text-xs">
-            <Users className="h-4 w-4" /> Switch account
-          </Link>
-          <Link to="/sources" className="btn-ghost text-xs">
-            <Radio className="h-4 w-4" /> News sources
-          </Link>
-          <Link to="/privacy" className="btn-ghost text-xs">
-            <ShieldCheck className="h-4 w-4" /> Privacy Policy
-          </Link>
-          <button
-            onClick={() => setConfirmDelete(true)}
-            className="btn-ghost ml-auto text-xs hover:!bg-danger hover:!text-black"
+            <div className="grid grid-cols-4 gap-2 text-center">
+              {extraTiles.map((t) => (
+                <div key={t.label} className="rounded-xl border border-mauve/25 bg-ink-900/60 px-2 py-2">
+                  <div className="font-display text-lg font-black text-white">
+                    {t.prefix}
+                    <AnimatedNumber value={t.value} />
+                    {t.suffix}
+                  </div>
+                  <div className="text-[10px] text-slate-400">{t.label}</div>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap gap-1.5 border-t border-mauve/20 pt-3">
+              {[
+                { id: 'radar' as const, label: 'Section mastery' },
+                { id: 'activity' as const, label: 'Activity & Difficulty' },
+                { id: 'types' as const, label: 'Question types' },
+              ].map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setChartView(c.id)}
+                  className={cx(
+                    'rounded-lg border px-3 py-1 text-xs font-bold transition',
+                    chartView === c.id ? 'border-mauve bg-bronze text-mauve' : 'border-mauve/30 text-slate-300 hover:border-mauve',
+                  )}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+
+            {chartView === 'radar' && (
+              <div className="flex justify-center">
+                <RadarChart axes={radar} size={300} />
+              </div>
+            )}
+
+            {chartView === 'activity' && (
+              <div className="space-y-5">
+                <div>
+                  <div className="label mb-2">Activity</div>
+                  <Heatmap data={p.heatmap} weeks={20} />
+                </div>
+                <div>
+                  <div className="label mb-2">Accuracy by difficulty</div>
+                  <BarList
+                    rows={(Object.keys(DIFFICULTY_STYLE) as (keyof typeof DIFFICULTY_STYLE)[]).map((d) => {
+                      const r = p.byDifficulty.find((x) => x.difficulty === d);
+                      return { label: DIFFICULTY_STYLE[d].label, value: r?.correct ?? 0, total: r?.total ?? 0, color: DIFFICULTY_STYLE[d].color };
+                    })}
+                  />
+                </div>
+              </div>
+            )}
+
+            {chartView === 'types' && (
+              <div>
+                <div className="label mb-3">Question-type accuracy</div>
+                {p.byType.length > 0 ? (
+                  <div className="grid gap-x-8 md:grid-cols-2">
+                    <BarList
+                      rows={[...p.byType]
+                        .sort((a, b) => b.total - a.total)
+                        .map((r, i) => ({
+                          label: meta?.questionTypes[r.type] ?? r.type,
+                          value: r.correct,
+                          total: r.total,
+                          color: PRINT_FILLS[i % PRINT_FILLS.length],
+                        }))}
+                    />
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-400">Play quizzes to see breakdown across question formats.</p>
+                )}
+              </div>
+            )}
+          </motion.div>
+        )}
+
+        {activePanel === 'saved' && (
+          <motion.div
+            key="saved"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            className="card space-y-3 p-4 sm:p-5"
           >
-            <Trash2 className="h-4 w-4" /> Delete profile
-          </button>
-        </div>
-      </div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-display text-lg font-bold text-white">Saved questions</div>
+              <Link to="/vault" className="btn-ghost !py-1.5 text-xs">
+                Open vault ({p.vault.total})
+              </Link>
+            </div>
+            {p.vault.recent.length ? (
+              <div className="divide-y divide-mauve/15 rounded-xl border border-mauve/25">
+                {p.vault.recent.map((s) => (
+                  <Link key={s.questionId} to="/vault" className="flex items-center gap-3 px-3.5 py-2.5 text-xs transition hover:bg-bronze/30">
+                    {s.mastered ? (
+                      <ShieldCheck className="h-4 w-4 shrink-0 text-mauve" aria-label="Mastered" />
+                    ) : (
+                      <Bookmark className="h-4 w-4 shrink-0 text-mauve" aria-label="Saved" />
+                    )}
+                    <span className="line-clamp-1 flex-1 text-slate-200">{s.prompt}</span>
+                    <SectionBadge section={s.section} className="hidden sm:inline-flex" />
+                    <span className="shrink-0 text-[11px] text-slate-500">{timeAgo(s.savedAt)}</span>
+                  </Link>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-400">After answering a question in a quiz, press Save to Vault to keep it for revision.</p>
+            )}
+          </motion.div>
+        )}
+
+        {activePanel === 'achievements' && (
+          <motion.div
+            key="achievements"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            className="card space-y-3 p-4 sm:p-5"
+          >
+            <div className="flex items-center justify-between">
+              <div className="font-display text-lg font-bold text-white">Achievements</div>
+              <span className="text-xs text-slate-400">{unlocked}/{p.achievements.length} unlocked</span>
+            </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+              {[...p.achievements]
+                .sort((a, b) => Number(Boolean(b.unlockedAt)) - Number(Boolean(a.unlockedAt)))
+                .map((a, i) => (
+                  <AchievementCard key={a.id} a={a} index={i} />
+                ))}
+            </div>
+          </motion.div>
+        )}
+
+        {activePanel === 'matches' && (
+          <motion.div
+            key="matches"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            className="card space-y-3 p-4 sm:p-5"
+          >
+            <div className="flex items-center justify-between">
+              <div className="font-display text-lg font-bold text-white">Recent matches</div>
+              <Link to="/arena" className="btn-subtle !py-1 text-xs">Play quiz</Link>
+            </div>
+            {p.recent.length ? (
+              <div className="divide-y divide-mauve/15 rounded-xl border border-mauve/25">
+                {p.recent.map((r) => {
+                  const acc = r.total ? r.correct / r.total : 0;
+                  return (
+                    <div key={r.id} className="flex flex-wrap items-center gap-3 px-3.5 py-2.5 text-xs">
+                      <ProgressRing value={acc} size={34} stroke={4} color={PALETTE.wood}>
+                        <span className="text-[10px] font-bold text-white">{pct(acc)}</span>
+                      </ProgressRing>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-semibold text-white">{r.label}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {timeAgo(r.createdAt)} • {fmtDuration(r.durationMs)}
+                        </div>
+                      </div>
+                      <span className="text-slate-300">{r.correct}/{r.total}</span>
+                      <span className="flex items-center gap-0.5 text-violet-300">
+                        <Zap className="h-3 w-3" />+{r.xp}
+                      </span>
+                      <span className="flex items-center gap-0.5 text-orange-300">
+                        <Flame className="h-3 w-3" />{r.maxCombo}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-400">No matches yet — start a quiz in the Arena.</p>
+            )}
+          </motion.div>
+        )}
+
+        {activePanel === 'settings' && (
+          <motion.div
+            key="settings"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            className="card space-y-3 p-4 sm:p-5"
+          >
+            <div className="font-display text-lg font-bold text-white">Device storage, backup &amp; settings</div>
+            <p className="text-xs text-slate-400">
+              Your solved questions, XP, and starred Vault stay on this phone. Export a JSON backup anytime to transfer your profile.
+            </p>
+            <input ref={fileRef} type="file" accept=".json,application/json" className="hidden" onChange={onImport} />
+            <div className="flex flex-wrap gap-2">
+              <button
+                onClick={async () => {
+                  try {
+                    await api.exportBackup();
+                    toast('Backup exported!', 'success');
+                  } catch (e) {
+                    toast((e as Error).message, 'error');
+                  }
+                }}
+                className="btn-primary text-xs"
+              >
+                <Download className="h-4 w-4" /> Export backup (.json)
+              </button>
+              <button onClick={() => fileRef.current?.click()} disabled={busy} className="btn-ghost text-xs">
+                <Upload className="h-4 w-4" /> Import backup
+              </button>
+              <Link to="/login" className="btn-ghost text-xs">
+                <Users className="h-4 w-4" /> Switch account
+              </Link>
+              <Link to="/sources" className="btn-ghost text-xs">
+                <Radio className="h-4 w-4" /> News sources
+              </Link>
+              <Link to="/privacy" className="btn-ghost text-xs">
+                <ShieldCheck className="h-4 w-4" /> Privacy Policy
+              </Link>
+              <button
+                onClick={() => setConfirmDelete(true)}
+                className="btn-ghost ml-auto text-xs hover:!bg-danger hover:!text-black"
+              >
+                <Trash2 className="h-4 w-4" /> Delete profile
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <Modal open={pickAvatar} onClose={() => setPickAvatar(false)}>
         <h2 className="mb-4 font-display text-xl font-bold text-white">Pick your avatar</h2>

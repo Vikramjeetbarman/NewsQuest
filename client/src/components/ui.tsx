@@ -48,11 +48,11 @@ const SRC: Partial<Record<SourceKey, { label: string; credit: string | null; cla
   pib: { label: 'PIB', credit: 'Press Information Bureau (PIB), Government of India', className: 'font-display text-xs font-bold italic text-mauve bg-sage border-mauve' },
   toi: { label: 'Times of India', credit: 'The Times of India', className: 'font-display text-xs font-bold italic text-mauve bg-bronze border-mauve' },
   hindu: { label: 'The Hindu', credit: 'The Hindu', className: 'font-display text-xs font-bold italic text-peach bg-wood border-mauve' },
-  archive: { label: 'Demo Archive', credit: null, className: 'font-mono text-[11px] font-bold uppercase tracking-wider text-mauve bg-bronze border-mauve' },
 };
-export const sourceCredit = (source: SourceKey) => (SRC[source] ?? SRC.archive!).credit;
+const FALLBACK_SRC = { label: 'NewsQuest', credit: null, className: 'font-mono text-[11px] font-bold uppercase tracking-wider text-mauve bg-bronze border-mauve' };
+export const sourceCredit = (source: SourceKey) => (SRC[source] ?? FALLBACK_SRC).credit;
 export function SourceBadge({ source }: { source: SourceKey }) {
-  const s = SRC[source] ?? SRC.archive!;
+  const s = SRC[source] ?? FALLBACK_SRC;
   return <span className={cx('border-2 px-2 py-px leading-tight', s.className)}>{s.label}</span>;
 }
 

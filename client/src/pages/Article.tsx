@@ -278,13 +278,11 @@ export function ArticlePage() {
             </button>
           )}
 
-          {data.canAi && user && (
-            <button onClick={doAI} disabled={busy !== null} className="btn-ghost">
-              {busy === 'ai' ? <Spinner className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />} Generate AI questions
+          {data.canAi && (
+            <button onClick={doAI} disabled={busy !== null} className="btn-ghost" title="Free AI insights, Wikipedia Static-GK background & bonus exam MCQs">
+              {busy === 'ai' ? <Spinner className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />} AI insights &amp; MCQs (Free)
             </button>
           )}
-
-          {a.isDemo && <span className="self-center text-xs text-slate-500">Demo Archive story — a curated sample shown while live feeds are unavailable.</span>}
         </div>
 
         <aside className="space-y-6">

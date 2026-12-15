@@ -17,7 +17,7 @@ import {
   getStoreVersion,
   setDateBundle,
 } from '../services/newsStore.js';
-import { deepenArticle, demoScope, enhanceWithAI, publicStatus, runCycle } from '../services/pipeline.js';
+import { deepenArticle, enhanceWithAI, publicStatus, runCycle } from '../services/pipeline.js';
 import { HttpError, asyncH, dayKey, rateLimit, vEnum, vInt, vStr } from '../util.js';
 
 export const newsRouter = Router();
@@ -85,23 +85,22 @@ function sectionCounts(isDemo) {
 newsRouter.get(
   '/meta',
   asyncH(async (_req, res) => {
-    const scope = demoScope();
     const version = getStoreVersion();
     const now = Date.now();
-    if (metaCache && metaCache.scope === scope && metaCache.version === version && now - metaCache.at < 60_000) {
+    if (metaCache && metaCache.version === version && now - metaCache.at < 60_000) {
       return res.json(metaCache.data);
     }
     const data = {
-      sections: sectionCounts(scope === 1),
+      sections: sectionCounts(false),
       sources: SOURCES,
       status: publicStatus(),
       questionTypes: QUESTION_TYPES,
       aiEnabled: aiEnabled(),
       fullTextMode: config.fullTextMode,
-      demo: scope === 1,
+      demo: false,
       timezone: config.timezone,
     };
-    metaCache = { scope, version, at: now, data };
+    metaCache = { scope: 0, version, at: now, data };
     res.json(data);
   }),
 );
@@ -109,8 +108,6 @@ newsRouter.get(
 newsRouter.get(
   '/bundle',
   asyncH(async (_req, res) => {
-    const scope = demoScope();
-    const isDemo = scope === 1;
     const version = getStoreVersion();
     const feeds = [...feedState.values()].map(({ etag: _e, lastModified: _l, ...f }) => ({
       ...f,
@@ -119,13 +116,13 @@ newsRouter.get(
     res.json({
       version,
       generatedAt: Date.now(),
-      demo: isDemo,
+      demo: false,
       status: publicStatus(),
       aiEnabled: aiEnabled(),
       fullTextMode: config.fullTextMode,
       feeds,
-      articles: isDemo ? [] : getArticles({ isDemo: false }),
-      questions: isDemo ? [] : getQuestionsForScope(false),
+      articles: getArticles({ isDemo: false }),
+      questions: getQuestionsForScope(false),
     });
   }),
 );
@@ -138,10 +135,9 @@ newsRouter.get(
     const q = vStr(req.query.q, { name: 'Search', max: 80, optional: true });
     const limit = vInt(req.query.limit, { min: 1, max: 60, def: 24 });
     const offset = vInt(req.query.offset, { min: 0, max: 5000, def: 0 });
-    const isDemo = demoScope() === 1;
     const needle = q ? q.toLowerCase() : null;
 
-    const filtered = getArticles({ isDemo }).filter((a) => {
+    const filtered = getArticles({ isDemo: false }).filter((a) => {
       if (section && a.section !== section) return false;
       if (source && a.source !== source) return false;
       if (needle && !a.title.toLowerCase().includes(needle) && !a.description.toLowerCase().includes(needle)) return false;
@@ -201,15 +197,14 @@ newsRouter.get(
 newsRouter.get(
   '/news/ticker',
   asyncH(async (_req, res) => {
-    const scope = demoScope();
     const version = getStoreVersion();
     const now = Date.now();
-    if (tickerCache && tickerCache.scope === scope && tickerCache.version === version && now - tickerCache.at < 60_000) {
+    if (tickerCache && tickerCache.version === version && now - tickerCache.at < 60_000) {
       return res.json(tickerCache.data);
     }
-    const rows = getArticles({ isDemo: scope === 1 }).slice(0, 15);
+    const rows = getArticles({ isDemo: false }).slice(0, 15);
     const data = { items: rows.map((r) => ({ id: r.id, title: r.title, section: r.section, source: r.source, publishedAt: r.publishedAt })) };
-    tickerCache = { scope, version, at: now, data };
+    tickerCache = { scope: 0, version, at: now, data };
     res.json(data);
   }),
 );
@@ -217,13 +212,12 @@ newsRouter.get(
 newsRouter.get(
   '/news/trending',
   asyncH(async (_req, res) => {
-    const scope = demoScope();
     const version = getStoreVersion();
-    const key = `${scope}:${version}`;
+    const key = `0:${version}`;
     if (trendingCache?.key === key && Date.now() - trendingCache.createdAt < 5 * 60_000) {
       return res.json(trendingCache.data);
     }
-    const rows = getArticles({ isDemo: scope === 1 }).slice(0, 150);
+    const rows = getArticles({ isDemo: false }).slice(0, 150);
     const topics = new Map();
     for (const a of rows) {
       for (const e of a.entities || []) {
@@ -256,12 +250,11 @@ newsRouter.get(
   asyncH(async (req, res) => {
     const section = req.params.section === 'all' ? 'all' : vEnum(req.params.section, SECTION_KEYS, null);
     if (!section) throw new HttpError(404, 'Unknown section');
-    const scope = demoScope();
     const version = getStoreVersion();
-    const key = `${section}:${scope}:${version}`;
+    const key = `${section}:0:${version}`;
     if (!digestCache.has(key)) {
-      const allInScope = getArticles({ isDemo: scope === 1 });
-      const rows = section === 'all' ? allInScope.slice(0, 80) : allInScope.filter((a) => a.section === section).slice(0, 60);
+      const allInScope = getArticles({ isDemo: false });
+      const rows = section === 'all' ? allInScope.slice(0, 200) : allInScope.filter((a) => a.section === section).slice(0, 120);
       if (digestCache.size > 50) digestCache.clear();
       digestCache.set(key, { section, generatedAt: Date.now(), ...buildDigest(rows) });
     }
@@ -351,8 +344,8 @@ newsRouter.get(
       questions: { total: artQs.length, breakdown: qs },
       related: relatedCards,
       read: false,
-      canDeepRead: a.source === 'pib' && !a.isDemo && !a.deep && !isHistorical && config.fullTextMode !== 'off',
-      canAi: aiEnabled() && !isHistorical,
+      canDeepRead: a.source === 'pib' && !a.deep && !isHistorical && config.fullTextMode !== 'off',
+      canAi: aiEnabled(),
     });
   }),
 );
@@ -362,14 +355,15 @@ newsRouter.post(
   '/articles/:id/deep',
   deepLimiter,
   asyncH(async (req, res) => {
-    loadArticle(req.params.id);
+    const { fromDate } = loadArticle(req.params.id);
+    if (fromDate) throw new HttpError(400, 'Full story opens in your device browser for historical dates');
     const updated = await deepenArticle(req.params.id);
     invalidateNewsCaches();
     res.json({ ok: true, article: updated, questions: getQuestionsForArticle(updated.id) });
   }),
 );
 
-const aiLimiter = rateLimit({ windowMs: 60_000, max: 4, key: 'ai' });
+const aiLimiter = rateLimit({ windowMs: 60_000, max: 6, key: 'ai' });
 newsRouter.post(
   '/articles/:id/ai',
   aiLimiter,
@@ -377,7 +371,7 @@ newsRouter.post(
     loadArticle(req.params.id);
     const out = await enhanceWithAI(req.params.id);
     invalidateNewsCaches();
-    res.json({ ok: true, added: out.added, article: out.article, questions: getQuestionsForArticle(out.article.id) });
+    res.json({ ok: true, added: out.added, article: out.article, questions: out.questions || getQuestionsForArticle(out.article.id) });
   }),
 );
 

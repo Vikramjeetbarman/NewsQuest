@@ -24,7 +24,6 @@ export const config = {
   fetchIntervalMinutes: num(env.FETCH_INTERVAL_MINUTES, 15, 1, 1440),
   maxArticleAgeDays: num(env.MAX_ARTICLE_AGE_DAYS, 7, 1, 90),
   maxLiveArticles: num(env.MAX_LIVE_ARTICLES, 250, 30, 1000),
-  demoFallback: bool(env.DEMO_FALLBACK, true),
   timezone: env.APP_TIMEZONE || 'Asia/Kolkata',
   fullTextMode: ['off', 'ondemand', 'background'].includes(env.FULL_TEXT_MODE) ? env.FULL_TEXT_MODE : 'ondemand',
   corsOrigins: (env.CORS_ORIGINS || '')
@@ -33,8 +32,12 @@ export const config = {
     .filter(Boolean),
   ai: {
     apiKey: env.OPENAI_API_KEY || '',
+    geminiApiKey: env.GEMINI_API_KEY || '',
+    groqApiKey: env.GROQ_API_KEY || '',
+    openrouterApiKey: env.OPENROUTER_API_KEY || '',
     baseUrl: (env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, ''),
     model: env.OPENAI_MODEL || 'gpt-4o-mini',
-    autoEnhance: bool(env.AI_AUTO_ENHANCE, false),
+    geminiModel: env.GEMINI_MODEL || 'gemini-2.5-flash',
+    autoEnhance: bool(env.AI_AUTO_ENHANCE, true),
   },
 };

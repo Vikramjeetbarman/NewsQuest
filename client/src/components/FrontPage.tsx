@@ -80,7 +80,7 @@ export function FrontPage({ stories }: { stories: ArticleCard[] | null }) {
           </span>
           <span className="hidden sm:inline">{date}</span>
           <span>
-            <span className="hidden sm:inline">{status?.mode === 'live' ? 'Live wires' : 'Demo archive'} · </span>
+            <span className="hidden sm:inline">{status?.mode === 'live' ? 'Live wires' : 'Ready'} · </span>
             {status?.intervalMinutes ?? 15} min
           </span>
         </div>
@@ -108,7 +108,7 @@ export function FrontPage({ stories }: { stories: ArticleCard[] | null }) {
               </div>
             </div>
           ) : (
-            <p className="py-20 text-center italic text-slate-500">The presses are warming up - stories will appear here shortly.</p>
+            <p className="py-20 text-center italic text-slate-500">Connect to the internet or tap Refresh in Sources to load live stories.</p>
           )
         ) : (
           <div className="relative mt-3 min-h-[268px]">

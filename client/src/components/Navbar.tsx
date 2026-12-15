@@ -74,7 +74,7 @@ export function Masthead() {
           Vol. {vol} . No. {issue}
         </span>
         <span className="hidden sm:inline">{date}</span>
-        <span>{live ? 'Live edition' : 'Demo edition'} . Free</span>
+        <span>{live ? 'Live edition' : 'Syncing edition'} . Free</span>
       </div>
       <div className="grid items-center gap-4 py-3 md:py-4 lg:grid-cols-[1fr_auto_1fr]">
         <div className="hidden max-w-[210px] border-2 border-mauve p-2 text-center lg:block">
@@ -97,7 +97,7 @@ export function Masthead() {
         </Link>
         <Link
           to="/sources"
-          title={connected ? 'Connected to live updates' : 'Offline / Demo mode'}
+          title={connected ? 'Connected to live updates' : 'Offline — connect to fetch latest news'}
           className="group hidden max-w-[210px] justify-self-end border-2 border-mauve p-2 text-center text-mauve transition hover:bg-mauve hover:text-peach lg:block"
         >
           <div className="flex items-center justify-center gap-1.5 font-condensed text-[11px] font-semibold uppercase tracking-[0.2em]">
@@ -105,7 +105,7 @@ export function Masthead() {
               {connected && <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-current opacity-60" />}
               <span className={cx('relative inline-flex h-2 w-2 rounded-full', connected ? 'bg-current' : 'border border-current')} />
             </span>
-            {status?.running ? 'Printing...' : live ? 'Live wires' : 'Demo archive'}
+            {status?.running ? 'Printing...' : live ? 'Live wires' : 'Offline / Ready'}
           </div>
           <div className="dateline mt-1 !text-[11px] !tracking-[0.06em] group-hover:!text-peach">
             {stories} stories . {questions} questions

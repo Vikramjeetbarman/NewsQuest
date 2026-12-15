@@ -366,7 +366,7 @@ function genError(ctx) {
 
 function genTrueFalse(ctx) {
   const ss = statementSentences(ctx);
-  if (ss.length) return [];
+  if (!ss.length) return [];
   const s = ss[Math.floor(ctx.rand() * Math.min(2, ss.length))];
   let statement = s;
   let truth = true;

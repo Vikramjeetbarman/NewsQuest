@@ -8,20 +8,20 @@ import { AnimatedBackground } from './AnimatedBackground';
 import { Logo, Masthead, MobileTabBar, Navbar } from './Navbar';
 import { Ticker } from './Ticker';
 
-function DemoBanner() {
+function OfflineBanner() {
   const { meta, status } = useLive();
   if (!meta || status?.mode === 'live') return null;
   return (
     <div className="border-b-2 border-mauve bg-sage">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2 text-xs text-mauve sm:flex-nowrap sm:px-6">
         <span className="flex shrink-0 items-center gap-1.5 bg-mauve px-2 py-0.5 font-condensed text-[11px] font-semibold uppercase tracking-[0.16em] text-peach">
-          <Info className="h-3 w-3" /> Offline / Demo Archive
+          <Info className="h-3 w-3" /> Waiting for Live News
         </span>
         <span className="order-last w-full italic sm:order-none sm:w-auto">
-          Reading from built-in <b className="not-italic">Demo Archive</b>. Live stories appear automatically when connected.
+          No stories loaded yet. Connect to the internet to fetch today&apos;s live editions &amp; quizzes.
         </span>
         <Link to="/sources" className="ml-auto shrink-0 border-2 border-mauve px-2 py-0.5 font-condensed text-[11px] font-semibold uppercase tracking-[0.16em] text-mauve transition hover:bg-mauve hover:text-peach">
-          Sources
+          Refresh
         </Link>
       </div>
     </div>
@@ -53,7 +53,7 @@ export function Layout() {
       {!immersive && <Masthead />}
       <Navbar compact={immersive} />
       {!immersive && <Ticker />}
-      {!immersive && <DemoBanner />}
+      {!immersive && <OfflineBanner />}
       <motion.div
         key={`wipe-${location.pathname}`}
         aria-hidden

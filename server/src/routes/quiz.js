@@ -1,7 +1,6 @@
 import { Router } from 'express';
 import { DIFFICULTIES, QUESTION_TYPES } from '../quiz/engine.js';
 import { getQuestionsForScope, getStoreVersion } from '../services/newsStore.js';
-import { demoScope } from '../services/pipeline.js';
 import { dayKey } from '../util.js';
 
 export const quizRouter = Router();
@@ -9,13 +8,12 @@ export const quizRouter = Router();
 let catalogCache = null;
 
 function buildCatalog() {
-  const scope = demoScope();
   const version = getStoreVersion();
   const now = Date.now();
-  if (catalogCache && catalogCache.scope === scope && catalogCache.version === version && now - catalogCache.at < 60_000) {
+  if (catalogCache && catalogCache.version === version && now - catalogCache.at < 60_000) {
     return catalogCache.data;
   }
-  const questions = getQuestionsForScope(scope === 1);
+  const questions = getQuestionsForScope(false);
   const matrixMap = new Map();
   const bySection = {};
   const byType = {};
@@ -38,7 +36,7 @@ function buildCatalog() {
     types: QUESTION_TYPES,
     difficulties: DIFFICULTIES,
   };
-  catalogCache = { scope, version, at: now, data };
+  catalogCache = { version, at: now, data };
   return data;
 }
 

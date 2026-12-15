@@ -209,3 +209,26 @@ export function findQuestionInDateBundles(questionId) {
   }
   return null;
 }
+
+export function updateDateBundleArticle(articleId, patch, extraQuestions = []) {
+  for (const b of dateBundles.values()) {
+    const idx = b.articles.findIndex((a) => a.id === articleId);
+    if (idx === -1) continue;
+    const updated = { ...b.articles[idx], ...patch };
+    b.articles[idx] = updated;
+    if (extraQuestions.length) {
+      const seen = new Set(b.questions.map((q) => q.id));
+      let added = 0;
+      for (const q of extraQuestions) {
+        if (q?.id && !seen.has(q.id)) {
+          b.questions.push({ ...q, origin: q.origin || 'ai' });
+          seen.add(q.id);
+          added++;
+        }
+      }
+      return { article: updated, added, questions: b.questions.filter((q) => q.articleId === articleId) };
+    }
+    return { article: updated, added: 0, questions: b.questions.filter((q) => q.articleId === articleId) };
+  }
+  return null;
+}

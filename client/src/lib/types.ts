@@ -10,7 +10,7 @@ export type SectionKey =
   | 'opinion'
   | 'entertainment';
 
-export type SourceKey = 'pib' | 'toi' | 'hindu' | 'archive';
+export type SourceKey = 'pib' | 'toi' | 'hindu';
 export type Difficulty = 'easy' | 'medium' | 'hard' | 'expert';
 export type ModeKey = 'classic' | 'blitz' | 'survival' | 'daily' | 'practice' | 'article';
 export type PowerupKey = 'fifty' | 'time' | 'skip';
@@ -40,7 +40,7 @@ export interface PipelineStatus {
   lastError: string | null;
   intervalMinutes: number;
   liveCount: number;
-  mode: 'live' | 'demo' | 'empty';
+  mode: 'live' | 'empty';
   feeds: FeedCounts;
 }
 

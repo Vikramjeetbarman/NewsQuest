@@ -8,6 +8,7 @@ import {
   exportVaultFile,
   fetchNewsByDate,
   finishLocalQuiz,
+  hasFetchedDateArchive,
   getAccountProfiles,
   getArticleDetail,
   getAvailableNewsDates,
@@ -80,6 +81,7 @@ export const api = {
 
   meta: (_opts?: RequestOptions) => getMeta(),
   newsDates: (section?: SectionKey) => getAvailableNewsDates(section),
+  hasFetchedDate: (day: string) => hasFetchedDateArchive(day),
   fetchNewsByDate: (day: string) => fetchNewsByDate(day),
   news: (o: { section?: SectionKey; source?: SourceKey; q?: string; day?: string; limit?: number; offset?: number } = {}, _opts?: RequestOptions) =>
     getNews(o),

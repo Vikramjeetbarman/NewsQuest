@@ -1,15 +1,14 @@
 import { config } from '../config.js';
-import { DEMO_ARTICLES } from '../data/demo.js';
 import { analyzeArticle, corpusAdd, corpusReset } from '../nlp/analyze.js';
-import { normKey } from '../nlp/text.js';
 import { generateFor, saveQuestions } from '../quiz/engine.js';
-import { HttpError, hash, seededRandom, shuffle } from '../util.js';
+import { HttpError } from '../util.js';
 import { aiEnabled, aiEnhance } from './ai.js';
 import { SOURCES } from './feeds.js';
 import { feedState, fetchAllFeeds, fetchFullText } from './fetcher.js';
 import { broadcast } from './live.js';
 import {
   filterFreshItems,
+  findInDateBundles,
   getArticle,
   getArticles,
   getLiveCounts,
@@ -18,6 +17,7 @@ import {
   putArticles,
   removeEngineQuestionsForArticle,
   updateArticle,
+  updateDateBundleArticle,
 } from './newsStore.js';
 
 export const scheduler = { running: false, lastRun: null, nextRun: null, lastAdded: 0, lastError: null, cycles: 0 };
@@ -67,33 +67,7 @@ export function ingest(items, { isDemo = false } = {}) {
   return fresh;
 }
 
-export function seedDemo() {
-  const now = Date.now();
-  const order = shuffle(
-    DEMO_ARTICLES.map((_, i) => i),
-    seededRandom('demo-order'),
-  );
-  const items = DEMO_ARTICLES.map((d, i) => ({
-    id: hash(`demo:${d.key}`),
-    source: 'archive',
-    section: d.section,
-    feedId: 'demo',
-    title: d.title,
-    titleKey: normKey(d.title).slice(0, 120),
-    link: '',
-    description: d.description,
-    content: d.content,
-    image: null,
-    author: null,
-    publishedAt: now - 15 * 60_000 - Math.round((order.indexOf(i) / DEMO_ARTICLES.length) * 46 * 3_600_000),
-  }));
-  const added = ingest(items, { isDemo: true });
-  return added.length;
-}
-
 export const liveCount = () => getLiveCounts().articles;
-
-export const demoScope = () => (getLiveCounts().questions >= 10 || !config.demoFallback ? 0 : 1);
 
 export function publicStatus() {
   const feeds = { ok: 0, blocked: 0, error: 0, offline: 0, pending: 0 };
@@ -107,7 +81,7 @@ export function publicStatus() {
     lastError: scheduler.lastError,
     intervalMinutes: config.fetchIntervalMinutes,
     liveCount: live,
-    mode: demoScope() === 0 ? 'live' : config.demoFallback ? 'demo' : 'empty',
+    mode: live > 0 ? 'live' : 'empty',
     feeds,
   };
 }
@@ -148,7 +122,10 @@ export async function runCycle() {
     }
     if (config.ai.autoEnhance && aiEnabled()) {
       (async () => {
-        for (const a of added.slice(0, 5)) await enhanceWithAI(a.id).catch(() => ({}));
+        for (const a of added.slice(0, 3)) {
+          await enhanceWithAI(a.id).catch(() => ({}));
+          await new Promise((r) => setTimeout(r, 800));
+        }
       })();
     }
   }
@@ -157,10 +134,6 @@ export async function runCycle() {
 }
 
 export function startScheduler() {
-  if (config.demoFallback) {
-    const n = seedDemo();
-    if (n) console.log(`[demo] seeded ${n} archive stories in memory`);
-  }
   rebuildCorpus();
   const loop = async () => {
     await runCycle();
@@ -177,7 +150,6 @@ export function deepenArticle(id) {
   const p = (async () => {
     const a = getArticle(id);
     if (!a) throw new HttpError(404, 'Article not found');
-    if (a.isDemo) throw new HttpError(400, 'Archive stories already include their full text');
     if (a.source !== 'pib') throw new HttpError(400, 'Full story opens in your device browser for this source');
     if (a.deep) return a;
     if (config.fullTextMode === 'off') throw new HttpError(400, 'Full-text reading is disabled on this server');
@@ -215,23 +187,46 @@ export async function enhanceWithAI(id) {
     return inflightAi.get(id);
   }
   const job = (async () => {
-    const a = getArticle(id);
+    const liveArt = getArticle(id);
+    const dateMatch = !liveArt ? findInDateBundles(id) : null;
+    const a = liveArt || dateMatch?.article;
     if (!a) throw new HttpError(404, 'Article not found');
     if (!aiEnabled()) throw new HttpError(400, 'AI enhancement is not configured on this server');
 
-    if (a.ai) {
-      const existingAi = getQuestionsForArticle(id).some((q) => q.origin === 'ai');
-      if (existingAi) return { added: 0, article: a, cached: true };
+    const currentQs = liveArt ? getQuestionsForArticle(id) : dateMatch.questions;
+    if (a.ai && currentQs.some((q) => q.origin === 'ai')) {
+      return { added: 0, article: a, questions: currentQs, cached: true };
     }
 
-    const out = await aiEnhance(a);
-    let current = a;
-    if (out.tldr) {
-      const summary = { ...a.summary, tldr: out.tldr, points: out.points.length ? out.points : a.summary.points, ai: true };
-      current = updateArticle(id, { summary, ai: true }) || a;
+    const peers = liveArt ? getArticles({ isDemo: false }) : dateMatch.bundle.articles;
+    const out = await aiEnhance(a, peers);
+    const patch = {};
+    if (out.deepenedText) {
+      patch.content = out.deepenedText;
+      patch.deep = true;
     }
-    const added = saveQuestions(out.questions, 'ai');
-    return { added, article: current };
+    if (out.tldr) {
+      patch.summary = {
+        ...a.summary,
+        tldr: out.tldr,
+        points: out.points.length ? out.points : a.summary.points,
+        ai: true,
+      };
+      patch.ai = true;
+    }
+
+    if (liveArt) {
+      const current = Object.keys(patch).length ? updateArticle(id, patch) || a : a;
+      const added = saveQuestions(out.questions, 'ai');
+      return { added, article: current, questions: getQuestionsForArticle(current.id) };
+    }
+
+    const updated = updateDateBundleArticle(id, patch, out.questions);
+    return {
+      added: updated?.added || 0,
+      article: updated?.article || a,
+      questions: updated?.questions || currentQs,
+    };
   })();
 
   inflightAi.set(id, job);

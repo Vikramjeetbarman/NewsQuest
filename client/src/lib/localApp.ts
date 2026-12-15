@@ -4,7 +4,6 @@ import {
   SECTIONS,
   SOURCES,
   buildDigest,
-  getDemoBundle,
   type EngineArticle,
   type EngineQuestion,
 } from '../engine/demoRunner';
@@ -301,7 +300,7 @@ async function verifyPin(pin: string, stored: string): Promise<boolean> {
   return (await hashPin(pin, salt)) === stored;
 }
 
-// ---------- In-memory runtime cache backed by Demo Archive + SQLite live cache ----------
+// ---------- In-memory runtime cache backed strictly by real cached/live news (zero demo fallback) ----------
 let liveArticles: EngineArticle[] = [];
 let liveQuestions: EngineQuestion[] = [];
 const MAX_DATE_ARCHIVE_CACHE = 10;
@@ -315,11 +314,11 @@ let serverStatus: PipelineStatus = {
   lastError: null,
   intervalMinutes: 15,
   liveCount: 0,
-  mode: 'demo',
+  mode: 'empty',
   feeds: { ok: 0, blocked: 0, error: 0, offline: 1, pending: 0 },
 };
 let serverFeeds: FeedInfo[] = [];
-let serverAiEnabled = false;
+let serverAiEnabled = true;
 let serverFullTextMode = 'ondemand';
 let customApiUrl: string | null = null;
 let initialized = false;
@@ -355,23 +354,17 @@ export async function initLocalApp(): Promise<void> {
       liveArticles = cached.articles;
       liveQuestions = cached.questions;
       if (liveArticles.length) {
-        serverStatus = { ...serverStatus, liveCount: liveArticles.length, mode: liveQuestions.length >= 10 ? 'live' : 'demo' };
+        serverStatus = { ...serverStatus, liveCount: liveArticles.length, mode: 'live' };
       }
     } catch {}
 
-    // Pre-warm Demo Archive
-    getDemoBundle();
     initialized = true;
   })();
   return initPromise;
 }
 
 function activeScope(): { isDemo: boolean; articles: EngineArticle[]; questions: EngineQuestion[] } {
-  if (liveQuestions.length >= 10 && liveArticles.length > 0) {
-    return { isDemo: false, articles: liveArticles, questions: liveQuestions };
-  }
-  const demo = getDemoBundle();
-  return { isDemo: true, articles: demo.articles, questions: demo.questions };
+  return { isDemo: false, articles: liveArticles, questions: liveQuestions };
 }
 
 function toCard(a: EngineArticle, qCounts: Map<string, number>): ArticleCard {
@@ -437,27 +430,23 @@ export async function syncWithServer(forceRefresh = false): Promise<{ synced: bo
   };
 
   serverStatus = bundle.status;
-  serverAiEnabled = Boolean(bundle.aiEnabled);
+  serverAiEnabled = bundle.aiEnabled !== false;
   serverFullTextMode = bundle.fullTextMode || 'ondemand';
   serverFeeds = bundle.feeds || [];
 
-  if (!bundle.demo && Array.isArray(bundle.articles) && bundle.articles.length > 0) {
+  if (Array.isArray(bundle.articles) && bundle.articles.length > 0) {
     liveArticles = bundle.articles;
     liveQuestions = bundle.questions || [];
     await replaceLiveCache(liveArticles, liveQuestions);
-  } else if (bundle.demo) {
-    liveArticles = [];
-    liveQuestions = [];
-    await replaceLiveCache([], []);
   }
 
-  return { synced: true, added, status: serverStatus };
+  return { synced: true, added, status: { ...serverStatus, mode: liveArticles.length > 0 ? 'live' : 'empty', liveCount: liveArticles.length } };
 }
 
 // ---------- News & Meta Queries ----------
 export async function getMeta(): Promise<Meta> {
   await initLocalApp();
-  const { isDemo, articles, questions } = activeScope();
+  const { articles, questions } = activeScope();
   const artMap = new Map<SectionKey, { n: number; latest: number | null }>();
   for (const a of articles) {
     const cur = artMap.get(a.section) || { n: 0, latest: null };
@@ -477,11 +466,11 @@ export async function getMeta(): Promise<Meta> {
       questions: qMap.get(key) || 0,
     })),
     sources: SOURCES,
-    status: { ...serverStatus, mode: isDemo ? 'demo' : 'live', liveCount: liveArticles.length },
+    status: { ...serverStatus, mode: articles.length > 0 ? 'live' : 'empty', liveCount: liveArticles.length },
     questionTypes: QUESTION_TYPES,
     aiEnabled: serverAiEnabled && getConfiguredApiBase() !== null,
     fullTextMode: serverFullTextMode,
-    demo: isDemo,
+    demo: false,
     timezone: TIMEZONE,
   };
 }
@@ -502,15 +491,32 @@ function mergedScopeForDay(day?: string): { articles: EngineArticle[]; questions
   const cached = dateArchiveCache.get(day);
   if (!cached || !cached.articles.length) return base;
   const artMap = new Map<string, EngineArticle>();
-  for (const a of cached.articles) artMap.set(a.id, a);
-  for (const a of base.articles) if (!artMap.has(a.id)) artMap.set(a.id, a);
+  const titleKeys = new Set<string>();
+  // Put live non-demo items for that day first, then server relevance-ranked historical stories (deduped by titleKey)
+  for (const a of base.articles) {
+    if (!a.isDemo && dayKey(a.publishedAt) === day) {
+      artMap.set(a.id, a);
+      titleKeys.add(a.titleKey);
+    }
+  }
+  for (const a of cached.articles) {
+    if (artMap.has(a.id) || titleKeys.has(a.titleKey)) continue;
+    artMap.set(a.id, a);
+    titleKeys.add(a.titleKey);
+  }
   const qMap = new Map<string, EngineQuestion>();
   for (const q of cached.questions) qMap.set(q.id, q);
   for (const q of base.questions) if (!qMap.has(q.id)) qMap.set(q.id, q);
   return {
-    articles: [...artMap.values()].sort((a, b) => b.publishedAt - a.publishedAt),
+    articles: [...artMap.values()],
     questions: [...qMap.values()],
   };
+}
+
+export function hasFetchedDateArchive(day: string): boolean {
+  const cached = dateArchiveCache.get(day);
+  if (!cached) return false;
+  return cached.articles.length > 0 || Date.now() - cached.fetchedAt < 60_000;
 }
 
 export async function fetchNewsByDate(day: string): Promise<{ day: string; count: number; error?: string }> {
@@ -559,10 +565,13 @@ export async function getAvailableNewsDates(section?: SectionKey): Promise<{ day
   const { articles } = activeScope();
   const counts = new Map<string, number>();
   const seen = new Set<string>();
+  const seenKeys = new Set<string>();
   const addAll = (list: EngineArticle[]) => {
     for (const a of list) {
-      if (seen.has(a.id)) continue;
+      const tk = `${dayKey(a.publishedAt)}:${a.titleKey}`;
+      if (seen.has(a.id) || seenKeys.has(tk)) continue;
       seen.add(a.id);
+      seenKeys.add(tk);
       if (section && a.section !== section) continue;
       const d = dayKey(a.publishedAt);
       counts.set(d, (counts.get(d) || 0) + 1);
@@ -642,7 +651,7 @@ export async function getDigest(section: SectionKey | 'all', day?: string): Prom
   await initLocalApp();
   const { articles } = mergedScopeForDay(day);
   const base = day ? articles.filter((a) => dayKey(a.publishedAt) === day) : articles;
-  const rows = section === 'all' ? base.slice(0, 80) : base.filter((a) => a.section === section).slice(0, 60);
+  const rows = section === 'all' ? base.slice(0, 200) : base.filter((a) => a.section === section).slice(0, 120);
   return { section, generatedAt: Date.now(), ...(buildDigest(rows) as Omit<Digest, 'section' | 'generatedAt'>) };
 }
 
@@ -658,20 +667,18 @@ function findArticleAny(id: string): EngineArticle | null {
   const live = liveArticles.find((a) => a.id === id);
   if (live) return live;
   const hist = findDateArchiveForArticle(id);
-  if (hist) return hist.article;
-  return getDemoBundle().articles.find((a) => a.id === id) || null;
+  return hist ? hist.article : null;
 }
 
 export async function getArticleDetail(id: string): Promise<ArticleResponse> {
   await initLocalApp();
   const live = liveArticles.find((a) => a.id === id);
   const hist = !live ? findDateArchiveForArticle(id) : null;
-  const demo = !live && !hist ? getDemoBundle().articles.find((a) => a.id === id) : null;
-  const a = live || hist?.article || demo;
+  const a = live || hist?.article || null;
   if (!a) throw new Error('Article not found');
 
-  const poolArticles = hist ? hist.bundle.articles : a.isDemo ? getDemoBundle().articles : activeScope().articles;
-  const poolQuestions = hist ? hist.bundle.questions : a.isDemo ? getDemoBundle().questions : liveQuestions;
+  const poolArticles = hist ? hist.bundle.articles : activeScope().articles;
+  const poolQuestions = hist ? hist.bundle.questions : liveQuestions;
   const counts = questionCountsMap(poolQuestions);
   const artQs = poolQuestions.filter((q) => q.articleId === a.id);
 
@@ -708,8 +715,8 @@ export async function getArticleDetail(id: string): Promise<ArticleResponse> {
     questions: { total: artQs.length, breakdown: [...bMap.values()] },
     related,
     read,
-    canDeepRead: a.source === 'pib' && !a.isDemo && !a.deep && !isHistorical && serverFullTextMode !== 'off' && getConfiguredApiBase() !== null,
-    canAi: serverAiEnabled && !isHistorical && getConfiguredApiBase() !== null,
+    canDeepRead: a.source === 'pib' && !a.deep && !isHistorical && serverFullTextMode !== 'off' && getConfiguredApiBase() !== null,
+    canAi: serverAiEnabled && getConfiguredApiBase() !== null,
   };
 }
 
@@ -774,12 +781,26 @@ export async function aiEnhanceArticle(articleId: string): Promise<{ ok: true; a
   if (!res.ok) throw new Error(data?.error || `AI enhance failed (${res.status})`);
 
   if (data?.article) {
-    liveArticles = liveArticles.map((a) => (a.id === articleId ? data.article! : a));
+    const inLive = liveArticles.some((a) => a.id === articleId);
+    if (inLive) {
+      liveArticles = liveArticles.map((a) => (a.id === articleId ? data.article! : a));
+      if (Array.isArray(data?.questions)) {
+        liveQuestions = [...liveQuestions.filter((q) => q.articleId !== articleId), ...data.questions];
+      }
+      await replaceLiveCache(liveArticles, liveQuestions);
+    } else {
+      for (const b of dateArchiveCache.values()) {
+        const idx = b.articles.findIndex((a) => a.id === articleId);
+        if (idx !== -1) {
+          b.articles[idx] = data.article;
+          if (Array.isArray(data?.questions)) {
+            b.questions = [...b.questions.filter((q) => q.articleId !== articleId), ...data.questions];
+          }
+          break;
+        }
+      }
+    }
   }
-  if (Array.isArray(data?.questions)) {
-    liveQuestions = [...liveQuestions.filter((q) => q.articleId !== articleId), ...data.questions];
-  }
-  await replaceLiveCache(liveArticles, liveQuestions);
   return { ok: true, added: data?.added || 0 };
 }
 
@@ -787,7 +808,7 @@ export async function getSourcesInfo(): Promise<{ feeds: FeedInfo[]; status: Pip
   await initLocalApp();
   return {
     feeds: serverFeeds,
-    status: { ...serverStatus, mode: activeScope().isDemo ? 'demo' : 'live', liveCount: liveArticles.length },
+    status: { ...serverStatus, mode: liveArticles.length > 0 ? 'live' : 'empty', liveCount: liveArticles.length },
     apiBaseUrl: getConfiguredApiBase(),
   };
 }
@@ -1103,7 +1124,7 @@ async function pickQuizQuestions(
       return true;
     })
     .sort((a, b) => (pubMap.get(b.articleId) || 0) - (pubMap.get(a.articleId) || 0))
-    .slice(0, 250);
+    .slice(0, 600);
 
   const fresh = shuffle(candidates.filter((q) => !seenSet.has(q.id))) as EngineQuestion[];
   const old = shuffle(candidates.filter((q) => seenSet.has(q.id))) as EngineQuestion[];
@@ -1131,9 +1152,9 @@ async function pickQuizQuestions(
 }
 
 function pickDailyQuestions(): EngineQuestion[] {
-  const { isDemo, articles, questions } = activeScope();
+  const { articles, questions } = activeScope();
   const day = dayKey();
-  const rand = seededRandom(`daily:${day}:${isDemo ? 1 : 0}`);
+  const rand = seededRandom(`daily:${day}`);
   const pubMap = new Map(articles.map((a) => [a.id, a.publishedAt]));
   const sorted = [...questions].sort((a, b) => (pubMap.get(b.articleId) || 0) - (pubMap.get(a.articleId) || 0)).slice(0, 250);
   const candidates = shuffle(sorted, rand) as EngineQuestion[];
@@ -1688,7 +1709,7 @@ function findQuestionAnywhere(qid: string): EngineQuestion | null {
     const found = b.questions.find((q) => q.id === qid);
     if (found) return found;
   }
-  return getDemoBundle().questions.find((q) => q.id === qid) || null;
+  return null;
 }
 
 export async function saveToVault(questionId: string, note = ''): Promise<{ ok: true; achievements: Achievement[] }> {

@@ -50,7 +50,7 @@ export function SourcesPage() {
     setBusy(true);
     try {
       const r = await api.refresh();
-      toast(r.synced ? `Refreshed live feeds (${r.added} new).` : 'Currently offline — using the Demo Archive.', r.synced ? 'success' : 'info');
+      toast(r.synced ? `Refreshed live feeds (${r.added} new).` : 'Currently offline — connect to fetch live stories.', r.synced ? 'success' : 'info');
       await refreshMeta();
       await load();
     } catch (e) {
@@ -83,7 +83,7 @@ export function SourcesPage() {
       {status ? (
         <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
           {[
-            { icon: Database, label: 'Edition', value: status.mode === 'live' ? 'Live' : status.mode === 'demo' ? 'Demo archive' : 'Empty', color: status.mode === 'live' ? 'text-emerald-300' : 'text-amber-300' },
+            { icon: Database, label: 'Edition', value: status.mode === 'live' ? 'Live' : 'Offline', color: status.mode === 'live' ? 'text-emerald-300' : 'text-amber-300' },
             { icon: Clock, label: 'Last updated', value: status.lastRun ? timeAgo(status.lastRun) : 'never', color: 'text-sky-300' },
             { icon: RefreshCw, label: 'Refresh cycle', value: `${status.intervalMinutes} min`, color: 'text-violet-300' },
             { icon: CheckCircle2, label: 'Live stories', value: String(status.liveCount), color: 'text-emerald-300' },
@@ -103,7 +103,7 @@ export function SourcesPage() {
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex gap-3 rounded-2xl border-2 border-border-mauve bg-peach p-5 text-sm text-mauve shadow-hard-sm">
           <AlertTriangle className="-mt-0.5 h-5 w-5 shrink-0 text-mauve" />
           <div>
-            <b>Live news wires are temporarily unavailable.</b> NewsQuest keeps working offline on its built-in Demo Archive and will switch back to live stories automatically once feeds respond.
+            <b>Live news wires are temporarily unavailable.</b> Any previously synced stories stay readable offline; tap Refresh once connected to load new releases.
           </div>
         </motion.div>
       )}

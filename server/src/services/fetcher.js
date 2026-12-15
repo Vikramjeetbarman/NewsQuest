@@ -1,7 +1,7 @@
 import { XMLParser } from 'fast-xml-parser';
 import { config } from '../config.js';
 import { classifySection } from '../nlp/analyze.js';
-import { cleanTitle, decodeEntities, normKey, stripHtml } from '../nlp/text.js';
+import { cleanTitle, contentTokens, decodeEntities, normKey, stripHtml } from '../nlp/text.js';
 import { HttpError, hash } from '../util.js';
 import { FEEDS, isAllowedHost } from './feeds.js';
 
@@ -224,89 +224,201 @@ function addDaysUtc(day, delta) {
   return new Date(Date.UTC(y, m - 1, d + delta)).toISOString().slice(0, 10);
 }
 
+const istDayFmt = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Kolkata',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+const EXAM_RE =
+  /\b(india|parliament|lok sabha|rajya sabha|supreme court|high court|cabinet|ministry|minister|prime minister|president|rbi|repo|inflation|cpi|wpi|gdp|budget|tax|gst|defence|isro|summit|bilateral|treaty|trade|amendment|bill|scheme|yojana|report|index|award|sanction|ceasefire|climate|wildlife|conservation|vaccine|education|election|census|delimitation|missile|railways?|highway|solar|nuclear|semiconductor)\b/i;
+const FLUFF_RE =
+  /\b(kills? wife|landlord|divorced|matrimonial|horoscope|bigg boss|box office|trailer|girlfriend|boyfriend|viral video|rashifal|astrology|panchang)\b/i;
+const PIB_NOISE_RE = /^(sub-?total|grand total|media invitations?|corrigendum)\b/i;
+
+function isNoisyHistoricalTitle(title) {
+  if (title.length < 18 || PIB_NOISE_RE.test(title)) return true;
+  const compact = title.replace(/\s+/g, '');
+  const digits = (compact.match(/\d/g) || []).length;
+  if (compact.length > 0 && digits / compact.length > 0.35) return true;
+  if (/\bnews$/i.test(title) && title.split(/\s+/).length <= 4) return true;
+  return false;
+}
+
+function examRelevanceScore(title, section, isExamQuery) {
+  let score = isExamQuery ? 2 : 0;
+  if (EXAM_RE.test(title)) score += 3;
+  if (['national', 'world', 'business', 'scitech', 'environment', 'health', 'education'].includes(section)) score += 2;
+  if (FLUFF_RE.test(title)) score -= 4;
+  return score;
+}
+
+async function fetchGoogleNewsSearch(query) {
+  const url = `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en-IN&gl=IN&ceid=IN:en`;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(url, {
+        headers: {
+          'User-Agent': UA,
+          Accept: 'application/rss+xml, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.5',
+        },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (res.status === 429 && attempt === 0) {
+        await new Promise((r) => setTimeout(r, 1100));
+        continue;
+      }
+      if (!res.ok) return [];
+      const body = (await res.text()).slice(0, 6_000_000);
+      if (!/^\s*(<\?xml|<rss|<feed)/i.test(body)) return [];
+      const doc = parser.parse(body);
+      return asArray(doc?.rss?.channel?.item ?? doc?.feed?.entry);
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
 export async function fetchStoriesForDate(day) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return [];
+  const prevDay = addDaysUtc(day, -1);
   const nextDay = addDaysUtc(day, 1);
-  const query = `(site:pib.gov.in+OR+site:thehindu.com+OR+site:timesofindia.indiatimes.com)+after:${day}+before:${nextDay}`;
-  const url = `https://news.google.com/rss/search?q=${query}&hl=en-IN&gl=IN&ceid=IN:en`;
 
-  let body = '';
-  try {
-    const res = await fetch(url, {
-      headers: {
-        'User-Agent': UA,
-        Accept: 'application/rss+xml, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.5',
-      },
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (!res.ok) return [];
-    body = (await res.text()).slice(0, 6_000_000);
-    if (!/^\s*(<\?xml|<rss|<feed)/i.test(body)) return [];
-  } catch {
-    return [];
-  }
+  // Fetch 3 staggered batches covering both UTC/IST boundary windows and exam sections without 429 bursts
+  const [pibPrev, hinduDay] = await Promise.all([
+    fetchGoogleNewsSearch(`site:pib.gov.in -site:static.pib.gov.in after:${prevDay} before:${nextDay}`),
+    fetchGoogleNewsSearch(`site:thehindu.com after:${day} before:${nextDay}`),
+  ]);
+  await new Promise((r) => setTimeout(r, 450));
+  const [toiDay, hinduSec] = await Promise.all([
+    fetchGoogleNewsSearch(`site:timesofindia.indiatimes.com after:${day} before:${nextDay}`),
+    fetchGoogleNewsSearch(
+      `(site:thehindu.com/news/national OR site:thehindu.com/news/international OR site:thehindu.com/business OR site:thehindu.com/sci-tech OR site:thehindu.com/sport) after:${prevDay} before:${nextDay}`,
+    ),
+  ]);
+  await new Promise((r) => setTimeout(r, 450));
+  const [toiSec, pibDay] = await Promise.all([
+    fetchGoogleNewsSearch(
+      `site:timesofindia.indiatimes.com (India OR Parliament OR RBI OR Modi OR government OR GDP OR Supreme OR summit OR defence OR ISRO OR budget) after:${prevDay} before:${nextDay}`,
+    ),
+    fetchGoogleNewsSearch(`site:pib.gov.in -site:static.pib.gov.in after:${day} before:${nextDay}`),
+  ]);
 
-  const doc = parser.parse(body);
-  const rawItems = asArray(doc?.rss?.channel?.item ?? doc?.feed?.entry);
-  const dayStart = Date.parse(`${day}T00:00:00+05:30`);
-  const dayEnd = Date.parse(`${day}T23:59:59+05:30`);
-  const dayMid = Date.parse(`${day}T12:00:00+05:30`);
+  const batches = [
+    { items: hinduSec, isExamQuery: true },
+    { items: toiSec, isExamQuery: true },
+    { items: pibPrev, isExamQuery: false },
+    { items: pibDay, isExamQuery: false },
+    { items: hinduDay, isExamQuery: false },
+    { items: toiDay, isExamQuery: false },
+  ];
 
-  const byId = new Map();
-  const seenTitles = new Set();
+  const byKey = new Map();
+  for (const { items, isExamQuery } of batches) {
+    for (const item of items) {
+      const source = mapHistoricalSource(item?.source?.['@_url'] || '');
+      if (!source) continue;
 
-  for (const item of rawItems) {
-    const source = mapHistoricalSource(item?.source?.['@_url'] || '');
-    if (!source) continue;
+      const rawTitle = stripHtml(txt(item.title)).replace(
+        /\s+-\s+(Press Information Bureau|(?:www\.)?pib\.gov\.in|The Hindu|Frontline Magazine|BusinessLine|Sportstar|The Times of India|Times of India|PIB)\s*$/i,
+        '',
+      );
+      const title = cleanTitle(rawTitle);
+      const link = httpUrl(txt(item.link) || txt(item.guid));
+      if (!title || !link || isNoisyHistoricalTitle(title)) continue;
 
-    const rawTitle = stripHtml(txt(item.title)).replace(
-      /\s+-\s+(Press Information Bureau|The Hindu|The Times of India|Times of India|PIB)\s*$/i,
-      '',
-    );
-    const title = cleanTitle(rawTitle);
-    const link = httpUrl(txt(item.link) || txt(item.guid));
-    if (!title || !link || title.length < 12) continue;
+      const published = Date.parse(txt(item.pubDate) || txt(item.published));
+      if (!Number.isFinite(published) || istDayFmt.format(published) !== day) continue;
 
-    const titleKey = normKey(title).slice(0, 120);
-    if (!titleKey || seenTitles.has(titleKey)) continue;
+      const titleKey = normKey(title).slice(0, 120);
+      if (!titleKey) continue;
 
-    let published = Date.parse(txt(item.pubDate) || txt(item.published));
-    if (!Number.isFinite(published)) published = dayMid;
-    if (published < dayStart) {
-      if (dayStart - published > 48 * 3_600_000) continue;
-      published = dayStart + 60_000;
-    } else if (published > dayEnd) {
-      if (published - dayEnd > 48 * 3_600_000) continue;
-      published = dayEnd - 60_000;
+      const rawDesc = txt(item.description).replace(/<font[^>]*>[\s\S]*?<\/font>/gi, ' ');
+      const cleanedDesc = stripHtml(rawDesc).trim();
+      const extraUseful =
+        cleanedDesc.length > title.length + 25 && !cleanedDesc.toLowerCase().startsWith(title.toLowerCase())
+          ? cleanedDesc.slice(0, 2500)
+          : title;
+
+      const section = classifySection(title, extraUseful);
+      const tokens = new Set(contentTokens(title));
+      let score = examRelevanceScore(title, section, isExamQuery);
+      const prev = byKey.get(titleKey);
+      if (prev) {
+        if (score > prev.score) prev.score = score;
+        continue;
+      }
+
+      // Semantic cosine deduplication within the same source & cross-source importance boost
+      let mergedDuplicate = false;
+      if (tokens.size >= 4) {
+        for (const existing of byKey.values()) {
+          if (!existing.tokens.size) continue;
+          let inter = 0;
+          for (const t of tokens) if (existing.tokens.has(t)) inter++;
+          const sim = inter / Math.sqrt(tokens.size * existing.tokens.size);
+          if (existing.article.source === source && sim >= 0.78) {
+            if (score > existing.score) existing.score = score;
+            mergedDuplicate = true;
+            break;
+          }
+          if (existing.article.source !== source && sim >= 0.5) {
+            existing.score += 2;
+            score += 2;
+          }
+        }
+      }
+      if (mergedDuplicate) continue;
+
+      byKey.set(titleKey, {
+        score,
+        tokens,
+        article: {
+          id: hash(`hist:${day}:${normLink(link)}:${titleKey}`),
+          source,
+          section,
+          feedId: `hist-${source}`,
+          title,
+          titleKey,
+          link,
+          description: extraUseful,
+          content: '',
+          image: extractImage(item, rawDesc),
+          author: null,
+          publishedAt: published,
+        },
+      });
     }
-
-    const rawDesc = txt(item.description).replace(/<font[^>]*>[\s\S]*?<\/font>/gi, ' ');
-    const cleanedDesc = stripHtml(rawDesc).trim();
-    const extraUseful =
-      cleanedDesc.length > title.length + 25 && !cleanedDesc.toLowerCase().startsWith(title.toLowerCase())
-        ? cleanedDesc.slice(0, 2500)
-        : title;
-
-    const id = hash(`hist:${day}:${normLink(link)}:${titleKey}`);
-    if (byId.has(id)) continue;
-    seenTitles.add(titleKey);
-
-    byId.set(id, {
-      id,
-      source,
-      section: classifySection(title, extraUseful),
-      feedId: `hist-${source}`,
-      title,
-      titleKey,
-      link,
-      description: extraUseful,
-      content: '',
-      image: extractImage(item, rawDesc),
-      author: null,
-      publishedAt: published,
-    });
-    if (byId.size >= 50) break;
   }
 
-  return [...byId.values()].sort((a, b) => b.publishedAt - a.publishedAt);
+  const buckets = { hindu: [], pib: [], toi: [] };
+  for (const entry of byKey.values()) {
+    buckets[entry.article.source]?.push(entry);
+  }
+  for (const arr of Object.values(buckets)) {
+    arr.sort((a, b) => b.score - a.score || b.article.publishedAt - a.article.publishedAt);
+  }
+
+  // Round-robin interleave sources so PIB, The Hindu, and TOI all appear prominently without cutting off valid stories
+  const MAX_HISTORICAL = 240;
+  const out = [];
+  const cursors = { hindu: 0, pib: 0, toi: 0 };
+  const order = ['hindu', 'pib', 'toi'];
+  while (out.length < MAX_HISTORICAL) {
+    let progressed = false;
+    for (const s of order) {
+      if (out.length >= MAX_HISTORICAL) break;
+      const item = buckets[s][cursors[s]];
+      if (item) {
+        out.push(item.article);
+        cursors[s]++;
+        progressed = true;
+      }
+    }
+    if (!progressed) break;
+  }
+
+  return out;
 }

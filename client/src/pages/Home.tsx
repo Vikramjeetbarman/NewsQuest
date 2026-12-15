@@ -6,27 +6,21 @@ import {
   CalendarClock,
   Coins,
   Flame,
-  Layers,
-  Newspaper,
   Rss,
   ScrollText,
   Sparkles,
   Swords,
-  TrendingUp,
 } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArticleCardSkeleton } from '../components/ArticleCard';
-import { WordCloud } from '../components/charts';
 import { FrontPage } from '../components/FrontPage';
-import { StoryArt } from '../components/StoryArt';
 import { SwipeStoryDeck } from '../components/SwipeStoryDeck';
-import { AnimatedNumber, Typewriter, XPBar } from '../components/ui';
+import { Typewriter, XPBar } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useLive } from '../contexts/LiveContext';
 import { api } from '../lib/api';
 import { greeting, timeAgo } from '../lib/format';
-import { SECTION_ORDER, SECTION_STYLE } from '../lib/sections';
 import type { ArticleCard as Card, DailyStatus, Trending } from '../lib/types';
 
 const fadeUp = {
@@ -95,19 +89,64 @@ export function HomePage() {
     return () => ac.abort();
   }, [user?.id]);
 
-  const totalArticles = meta?.sections.reduce((s, x) => s + x.articles, 0) ?? 0;
-  const totalQs = meta?.sections.reduce((s, x) => s + x.questions, 0) ?? 0;
   const typeCount = meta ? Object.keys(meta.questionTypes).length : 14;
 
   return (
-    <div className="space-y-20">
-      <section className="relative grid items-center gap-10 lg:grid-cols-[1.1fr_1fr]">
+    <div className="space-y-12 sm:space-y-16">
+      {/* 1. Late edition section first */}
+      <div className="relative mx-auto w-full max-w-[540px] pr-3 pt-4 sm:pt-6">
+        <FrontPage stories={latest} />
+        <div className="hidden sm:block">
+          <ExtraSeal className="-right-5 -top-8 z-20" />
+        </div>
+      </div>
+
+      {/* 2. Hot storylines directly after Late edition */}
+      {trending && trending.stories.length > 0 && (
+        <section>
+          <div className="card p-5 sm:p-6">
+            <div className="mb-3 flex items-center gap-2">
+              <Flame className="h-5 w-5 text-orange-300" />
+              <h2 className="font-display text-xl font-bold text-white">Hot storylines</h2>
+            </div>
+            <ol className="grid gap-2 md:grid-cols-2">
+              {trending.stories.slice(0, 6).map((s, i) => (
+                <motion.li
+                  key={s.id}
+                  initial={{ opacity: 0, x: 16 }}
+                  whileInView={{ opacity: 1, x: 0 }}
+                  viewport={{ once: true }}
+                  transition={{ delay: i * 0.05 }}
+                >
+                  <Link
+                    to={`/article/${s.id}`}
+                    className="group flex items-start gap-3 rounded-xl border-2 border-transparent p-3 transition hover:border-mauve hover:bg-ink-900"
+                  >
+                    <span className="font-display text-2xl font-black text-slate-600 transition group-hover:text-mauve">
+                      {String(i + 1).padStart(2, '0')}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="font-semibold text-slate-100 group-hover:text-white">{s.title}</div>
+                      <div className="mt-0.5 text-xs text-slate-500">
+                        {meta?.sections.find((x) => x.key === s.section)?.label} · {timeAgo(s.publishedAt)} · {s.questionCount} questions
+                      </div>
+                    </div>
+                  </Link>
+                </motion.li>
+              ))}
+            </ol>
+          </div>
+        </section>
+      )}
+
+      {/* 3. Read today hero + CTAs */}
+      <section className="relative">
         <motion.div initial="hidden" animate="show" className="relative z-10">
-          <motion.div variants={fadeUp} custom={0} className="chip mb-6 !bg-mauve !text-peach">
+          <motion.div variants={fadeUp} custom={0} className="chip mb-5 !bg-mauve !text-peach">
             <Sparkles className="h-3.5 w-3.5" />
             <Typewriter text={user ? `${greeting()}, ${user.displayName.split(' ')[0]}` : 'Current affairs, gamified'} delay={500} />
           </motion.div>
-          <h1 className="font-display text-[2.6rem] font-black leading-[0.98] text-white sm:text-7xl">
+          <h1 className="font-display text-[2.5rem] font-black leading-[0.98] text-white sm:text-7xl">
             {['Read today.', 'Master tomorrow.'].map((line, i) => (
               <motion.span
                 initial={{ y: '110%' }}
@@ -120,51 +159,25 @@ export function HomePage() {
               </motion.span>
             ))}
           </h1>
-          <motion.p variants={fadeUp} custom={2} className="mt-6 max-w-xl text-xl leading-relaxed text-slate-400">
+          <motion.p variants={fadeUp} custom={2} className="mt-5 max-w-2xl text-lg leading-relaxed text-slate-400 sm:text-xl">
             NewsQuest pulls fresh releases from the <b>Press Information Bureau</b>,{' '}
             <b className="font-display font-bold italic text-slate-200">The Times of India</b>, and{' '}
             <b className="font-display font-bold italic text-slate-200">The Hindu</b>, condenses them into section-wise digests and turns every story
             into exam-grade MCQs - UPSC statements, match-the-following, spot the error and more.
           </motion.p>
-          <motion.div variants={fadeUp} custom={3} className="mt-8 flex flex-wrap gap-4">
+          <motion.div variants={fadeUp} custom={3} className="mt-6 flex flex-wrap gap-3">
             <Link to="/arena?mode=daily" className="btn-cta">
               <Swords className="h-5 w-5" /> {daily?.done ? 'Enter the Arena' : 'Play Daily Challenge'}
-              <ArrowRight className="h-5 w-5" /> Today's digest
+              <ArrowRight className="h-5 w-5" />
             </Link>
             <Link to="/news" className="btn-ghost min-h-[3.25rem] px-6 text-base">
-              <ScrollText className="h-5 w-5" /> Today's digest
+              <ScrollText className="h-5 w-5" /> Today&apos;s digest
             </Link>
           </motion.div>
         </motion.div>
-        <motion.div variants={fadeUp} custom={4} className="mt-10 max-w-x1">
-          <div className="label mb-2">By the numbers</div>
-          <dl className="grid grid-cols-2 border-y-2 border-mauve sm:grid-cols-4">
-            {[
-              { label: 'Stories', value: totalArticles, icon: Newspaper },
-              { label: 'Questions', value: totalQs, icon: BrainCircuit },
-              { label: 'Sections', value: meta?.sections.length ?? 10, icon: Layers },
-              { label: 'Formats', value: typeCount, icon: Sparkles },
-            ].map((s, i) => (
-              <div key={s.label} className={`px-4 py-3 ${i % 2 ? 'border-l border-mauve' : ''} ${i >= 2 ? 'sm:border-l' : ''} ${i > 1 ? 'border-t border-mauve sm:border-t-0' : ''}`}>
-                <dd className="font-display text-4xl font-black text-white">
-                  <AnimatedNumber value={s.value} />
-                </dd>
-                <dt className="mt-0.5 flex items-center gap-1.5 font-condensed text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500">
-                  <s.icon className="h-3.5 w-3.5" /> {s.label}
-                </dt>
-              </div>
-            ))}
-          </dl>
-        </motion.div>
       </section>
 
-      <div className="relative mx-auto w-full max-w-[540px] pr-3 pt-8 lg:pt-4">
-        <FrontPage stories={latest} />
-        <div className="hidden sm:block">
-          <ExtraSeal className="-right-5 -top-8 z-20" />
-        </div>
-      </div>
-
+      {/* 4. Aspirant journey + Daily Challenge */}
       <section className="grid gap-5 lg:grid-cols-3">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
@@ -231,80 +244,25 @@ export function HomePage() {
         </motion.div>
       </section>
 
+      {/* 5. Latest stories swipe deck */}
       <section>
-        <div className="mb-6 flex items-end justify-between">
+        <div className="mb-5 flex items-end justify-between">
           <div>
-            <div className="label mb-1">Section-wise</div>
-            <h2 className="section-title">Pick your beat</h2>
+            <div className="label mb-1">Fresh off the wire</div>
+            <h2 className="section-title">Latest stories</h2>
           </div>
-          <Link to="/news" className="btn-subtle">All sections <ArrowRight className="h-4 w-4" /></Link>
+          <Link to="/news" className="btn-subtle">View all <ArrowRight className="h-4 w-4" /></Link>
         </div>
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5">
-          {SECTION_ORDER.map((key, i) => {
-            const s = SECTION_STYLE[key];
-            const info = meta?.sections.find((x) => x.key === key);
-            return (
-              <motion.div
-                key={key}
-                initial={{ opacity: 0, y: 20, scale: 0.95 }}
-                whileInView={{ opacity: 1, y: 0, scale: 1 }}
-                viewport={{ once: true }}
-                transition={{ delay: i * 0.04, type: 'spring', stiffness: 220, damping: 22 }}
-              >
-                <Link to={`/news/${key}`} className="card card-hover group relative flex h-full flex-col overflow-hidden">
-                  <div className="relative h-28 overflow-hidden border-b-2 border-mauve">
-                    <StoryArt seed={`section-${key}`} section={key} title={info?.label ?? key} className="transition-transform duration-700 group-hover:scale-110" />
-                  </div>
-                  <div className="flex flex-1 flex-col gap-3 p-4">
-                    <div>
-                      <div className="font-display font-bold text-white">{info?.label ?? key}</div>
-                      <div className="text-[11px] font-medium text-slate-500">{s.subject}</div>
-                    </div>
-                    <div className="mt-auto flex gap-3 text-xs font-medium text-slate-400">
-                      <span>{info?.articles ?? 0} {info?.articles === 1 ? 'story' : 'stories'}</span>
-                      <span className="font-bold text-violet-300">{info?.questions ?? 0} Qs</span>
-                    </div>
-                  </div>
-                </Link>
-              </motion.div>
-            );
-          })}
-        </div>
+        {latest === null ? (
+          <div className="mx-auto max-w-2xl">
+            <ArticleCardSkeleton />
+          </div>
+        ) : (
+          <SwipeStoryDeck items={latest} />
+        )}
       </section>
 
-      {trending && trending.topics.length > 0 && (
-        <section className="grid gap-5 lg:grid-cols-[1fr_1.4fr]">
-          <div className="card relative overflow-hidden p-6">
-            <div className="mb-4 flex items-center gap-2">
-              <TrendingUp className="h-5 w-5 text-fuchsia-300" />
-              <h2 className="font-display text-xl font-bold text-white">Trending in the news</h2>
-            </div>
-            <WordCloud words={trending.topics.map((t) => ({ term: t.term, weight: t.count * 3 + t.mentions }))} linkTo={(t) => `/news?q=${encodeURIComponent(t)}`} />
-          </div>
-          <div className="card p-6">
-            <div className="mb-4 flex items-center gap-2">
-              <Flame className="h-5 w-5 text-orange-300" />
-              <h2 className="font-display text-xl font-bold text-white">Hot storylines</h2>
-            </div>
-            <ol className="space-y-1">
-              {trending.stories.slice(0, 5).map((s, i) => (
-                <motion.li key={s.id} initial={{ opacity: 0, x: 20 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} transition={{ delay: i * 0.07 }}>
-                  <Link to={`/article/${s.id}`} className="group flex items-start gap-4 rounded-xl border-2 border-transparent p-3 transition hover:border-mauve hover:bg-ink-900">
-                    <span className="font-display text-3xl font-black text-slate-600 transition group-hover:text-mauve">{String(i + 1).padStart(2, '0')}</span>
-                    <div className="min-w-0">
-                      <div className="font-semibold text-slate-100 group-hover:text-white">{s.title}</div>
-                      <div className="mt-0.5 text-xs text-slate-500">
-                        {meta?.sections.find((x) => x.key === s.section)?.label} · {timeAgo(s.publishedAt)} · {s.questionCount} questions
-                      </div>
-                    </div>
-                  </Link>
-                </motion.li>
-              ))}
-            </ol>
-          </div>
-        </section>
-      )}
-
+      {/* 6. The pipeline last */}
       <section>
         <div className="mb-8 text-center">
           <div className="label mb-1">The pipeline</div>
@@ -340,23 +298,6 @@ export function HomePage() {
             </motion.div>
           ))}
         </div>
-      </section>
-
-      <section>
-        <div className="mb-6 flex items-end justify-between">
-          <div>
-            <div className="label mb-1">Fresh off the wire</div>
-            <h2 className="section-title">Latest stories</h2>
-          </div>
-          <Link to="/news" className="btn-subtle">View all <ArrowRight className="h-4 w-4" /></Link>
-        </div>
-        {latest === null ? (
-          <div className="mx-auto max-w-2xl">
-            <ArticleCardSkeleton />
-          </div>
-        ) : (
-          <SwipeStoryDeck items={latest} />
-        )}
       </section>
     </div>
   );

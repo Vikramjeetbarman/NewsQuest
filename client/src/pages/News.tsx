@@ -1,21 +1,14 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  Award,
   BookText,
-  Building2,
-  CalendarDays,
   FileBarChart,
-  Gavel,
   Hash,
   Layers,
   ListChecks,
-  MapPin,
   Search,
   Swords,
-  Users,
   Waypoints,
   X,
-  type LucideIcon,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -28,43 +21,8 @@ import { useLive } from '../contexts/LiveContext';
 import { api } from '../lib/api';
 import { cx, timeAgo } from '../lib/format';
 import { SECTION_ORDER, SECTION_STYLE } from '../lib/sections';
-import type { ArticleCard as Card, Digest, LensItem, SectionKey } from '../lib/types';
+import type { ArticleCard as Card, Digest, SectionKey } from '../lib/types';
 import { useStartQuiz } from '../lib/useStartQuiz';
-
-const LENS: { key: keyof Omit<Digest['lens'], 'numbers'>; label: string; icon: LucideIcon }[] = [
-  { key: 'persons', label: 'People', icon: Users },
-  { key: 'places', label: 'Places', icon: MapPin },
-  { key: 'organisations', label: 'Organisations', icon: Building2 },
-  { key: 'schemes', label: 'Schemes & Missions', icon: Layers },
-  { key: 'laws', label: 'Laws & Bills', icon: Gavel },
-  { key: 'events', label: 'Events & Summits', icon: CalendarDays },
-  { key: 'reports', label: 'Reports & Indices', icon: FileBarChart },
-  { key: 'awards', label: 'Awards', icon: Award },
-];
-
-function LensGroup({ label, icon: Icon, items }: { label: string; icon: LucideIcon; items: LensItem[] }) {
-  if (!items.length) return null;
-  return (
-    <div>
-      <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-        <Icon className="h-3.5 w-3.5" /> {label}
-      </div>
-      <div className="flex flex-wrap gap-2">
-        {items.map((it) => (
-          <Link
-            key={it.name}
-            to={`/article/${it.articleId}`}
-            title={it.headline}
-            className="group rounded-xl border-2 border-mauve bg-ink-900 px-3 py-1.5 text-sm font-semibold text-slate-200 transition hover:bg-mauve hover:text-peach"
-          >
-            {it.name}
-            {it.role && <span className="ml-1.5 text-xs font-normal text-slate-500 group-hover:text-sage"> ({it.role})</span>}
-          </Link>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 function BriefSection({ digest, section, day }: { digest: Digest; section: SectionKey | 'all'; day: string | null }) {
   const { start, starting } = useStartQuiz();
@@ -115,7 +73,6 @@ function BriefSection({ digest, section, day }: { digest: Digest; section: Secti
 }
 
 function DigestRest({ digest }: { digest: Digest }) {
-  const hasLens = LENS.some((l) => digest.lens[l.key].length) || digest.lens.numbers.length;
   if (!digest.articleCount) return null;
 
   return (
@@ -160,7 +117,7 @@ function DigestRest({ digest }: { digest: Digest }) {
         <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }} className="card p-6">
           <div className="mb-4 flex items-center gap-2">
             <FileBarChart className="h-5 w-5 text-amber-300" />
-            <h2 className="font-display text-xl font-bold text-white">By the numbers</h2>
+            <h2 className="font-display text-xl font-bold text-white">Key numbers</h2>
           </div>
           {digest.lens.numbers.length ? (
             <div className="space-y-3">
@@ -185,23 +142,8 @@ function DigestRest({ digest }: { digest: Digest }) {
         </motion.div>
       </div>
 
-      {hasLens && (
-        <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="card p-6">
-          <div className="mb-5 flex items-center gap-2">
-            <Award className="h-5 w-5 text-emerald-300" />
-            <h2 className="font-display text-xl font-bold text-white">Exam lens</h2>
-            <span className="text-sm text-slate-500">— who, where and what to remember</span>
-          </div>
-          <div className="grid gap-6 md:grid-cols-2">
-            {LENS.map((l) => (
-              <LensGroup key={l.key} label={l.label} icon={l.icon} items={digest.lens[l.key]} />
-            ))}
-          </div>
-        </motion.div>
-      )}
-
       {digest.themes.length > 0 && (
-        <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }} className="card p-6">
+        <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="card p-6">
           <div className="mb-4 flex items-center gap-2">
             <Hash className="h-5 w-5 text-fuchsia-300" />
             <h2 className="font-display text-xl font-bold text-white">Key themes</h2>
@@ -249,21 +191,31 @@ export function NewsPage() {
     const load = async () => {
       try {
         if (selectedDay) {
-          const probe = await api.news({ day: selectedDay, limit: 1 }, { signal: ac.signal });
-          if (cancelled || ac.signal.aborted) return;
-          if (probe.total === 0) {
-            setSearchingDate(true);
-            const fetched = await api.fetchNewsByDate(selectedDay);
+          const today = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'Asia/Kolkata',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+          }).format(Date.now());
+          if (!api.hasFetchedDate(selectedDay)) {
+            const probe = await api.news({ day: selectedDay, limit: 35 }, { signal: ac.signal });
             if (cancelled || ac.signal.aborted) return;
-            setSearchingDate(false);
-            if (fetched.error) setDateMessage(fetched.error);
-            if (fetched.count > 0) {
-              void api
-                .newsDates(section ?? undefined)
-                .then((d) => {
-                  if (!cancelled) setAvailableDates(d);
-                })
-                .catch(() => {});
+            const liveCount = probe.total;
+            const needsFetch = selectedDay < today || liveCount === 0;
+            if (needsFetch) {
+              setSearchingDate(true);
+              const fetched = await api.fetchNewsByDate(selectedDay);
+              if (cancelled || ac.signal.aborted) return;
+              setSearchingDate(false);
+              if (fetched.error) setDateMessage(fetched.error);
+              if (fetched.count > 0) {
+                void api
+                  .newsDates(section ?? undefined)
+                  .then((d) => {
+                    if (!cancelled) setAvailableDates(d);
+                  })
+                  .catch(() => {});
+              }
             }
           }
         }
@@ -469,7 +421,9 @@ export function NewsPage() {
                 </div>
               </div>
             ) : (
-              'Try a different keyword or section.'
+              q
+                ? 'Try a different keyword or section.'
+                : 'No stories loaded yet. Connect to the internet to fetch today’s live news, or pick a past date from the Exam calendar above.'
             )}
           </EmptyState>
         )}
