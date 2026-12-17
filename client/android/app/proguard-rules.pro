@@ -1,4 +1,8 @@
-# Add project specific ProGuard rules here.
+# Keep Capacitor core, MainActivity, and plugin classes across R8 minification
+-keep class com.newsquest.exam.MainActivity { *; }
+-keep class com.getcapacitor.** { *; }
+-keep class com.getcapacitor.community.database.sqlite.** { *; }
+-keepattributes *Annotation*,Signature
 # You can control the set of applied configuration files using the
 # proguardFiles setting in build.gradle.
 #

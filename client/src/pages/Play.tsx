@@ -34,6 +34,7 @@ import {
   SectionBadge,
   Spinner,
   sourceCredit,
+  sourceHome,
   XPBar,
 } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
@@ -42,7 +43,7 @@ import { useToast } from '../contexts/ToastContext';
 import { api, ApiError } from '../lib/api';
 import { burst, celebrate } from '../lib/celebrate';
 import { cx, fmtDuration, LETTERS, pct } from '../lib/format';
-import { openInDefaultBrowser } from '../lib/native';
+import { openInDefaultBrowser, safeExternalUrl } from '../lib/native';
 import { PALETTE } from '../lib/sections';
 import { sfx } from '../lib/sound';
 import type {
@@ -112,8 +113,6 @@ function useSaver() {
   }, []);
   return { saved, busy, savingMany, save, saveMany, markSaved };
 }
-
-const safeLink = (u: string | null | undefined) => (u && /^https:\/\//i.test(u) ? u : null);
 
 function LevelUpModal({ level, onClose }: { level: LevelInfo | null; onClose: () => void }) {
   useEffect(() => {
@@ -327,7 +326,8 @@ function Summary({ s, onAgain }: { s: QuizSummary; onAgain: () => void }) {
             {s.review.map((r, i) => {
               const q = r.question as RevealedQuestion;
               const isOpen = open === r.questionId;
-              const link = safeLink(q.source?.link);
+              const link = safeExternalUrl(q.source?.link);
+              const portal = q.source ? sourceHome(q.source.source) : '';
               const isSaved = saved.has(r.questionId);
               return (
                 <motion.div
@@ -393,6 +393,16 @@ function Summary({ s, onAgain }: { s: QuizSummary; onAgain: () => void }) {
                               >
                                 Source <ExternalLink className="h-3.5 w-3.5" />
                               </button>
+                            )}
+                            {portal && (
+                              <a
+                                href={portal}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="btn-ghost !py-1.5 font-mono text-[11px]"
+                              >
+                                {portal.replace(/^https?:\/\//, '')} <ExternalLink className="h-3 w-3" />
+                              </a>
                             )}
                             <button onClick={() => save(q.id)} disabled={saved.has(q.id) || busy === q.id} className="btn-ghost ml-auto !py-1.5 text-xs">
                               {saved.has(q.id) ? <BookmarkCheck className="h-4 w-4 text-emerald-300" /> : <BookmarkPlus className="h-4 w-4" />}
@@ -649,7 +659,8 @@ export function PlayPage() {
   const urgent = secs !== null && secs <= 5;
   const progressFrac = view.total ? (view.index + (result ? 1 : 0)) / view.total : null;
   const typeLabel = meta?.questionTypes[q.type] ?? q.type;
-  const link = safeLink(result?.source?.link);
+  const link = safeExternalUrl(result?.source?.link);
+  const portal = result?.source ? sourceHome(result.source.source) : '';
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -853,17 +864,24 @@ export function PlayPage() {
                   </div>
 
                   {result.source && (
-                    <div className="mt-3 text-xs text-slate-500">
-                      Source: {sourceCredit(result.source.source) ? `${sourceCredit(result.source.source)} – ` : ''}
-                      {result.source.headline}
+                    <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
+                      <span>
+                        Source: {sourceCredit(result.source.source) ? `${sourceCredit(result.source.source)} – ` : ''}
+                        {result.source.headline}
+                      </span>
                       {link && (
                         <button
                           type="button"
                           onClick={() => openInDefaultBrowser(link)}
-                          className="ml-2 inline-flex items-center gap-1 text-violet-300 hover:underline"
+                          className="inline-flex items-center gap-1 text-violet-300 hover:underline"
                         >
                           open <ExternalLink className="h-3 w-3" />
                         </button>
+                      )}
+                      {portal && (
+                        <a href={portal} target="_blank" rel="noopener noreferrer" className="font-mono text-[11px] underline hover:text-white">
+                          {portal}
+                        </a>
                       )}
                     </div>
                   )}

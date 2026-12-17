@@ -330,7 +330,47 @@ let serverStatus: PipelineStatus = {
   mode: 'empty',
   feeds: { ok: 0, blocked: 0, error: 0, offline: 1, pending: 0 },
 };
-let serverFeeds: FeedInfo[] = [];
+let serverFeeds: FeedInfo[] = [
+  {
+    id: 'pib-releases',
+    source: 'pib',
+    sourceName: SOURCES.pib.name,
+    section: 'auto',
+    url: 'https://pib.gov.in',
+    status: 'pending',
+    message: 'Press Information Bureau (official public portal)',
+    items: 0,
+    lastAttempt: null,
+    lastOk: null,
+    ms: null,
+  },
+  {
+    id: 'hindu-national',
+    source: 'hindu',
+    sourceName: SOURCES.hindu.name,
+    section: 'auto',
+    url: 'https://www.thehindu.com',
+    status: 'pending',
+    message: 'The Hindu public RSS feed',
+    items: 0,
+    lastAttempt: null,
+    lastOk: null,
+    ms: null,
+  },
+  {
+    id: 'toi-top',
+    source: 'toi',
+    sourceName: SOURCES.toi.name,
+    section: 'auto',
+    url: 'https://timesofindia.indiatimes.com',
+    status: 'pending',
+    message: 'The Times of India public RSS feed',
+    items: 0,
+    lastAttempt: null,
+    lastOk: null,
+    ms: null,
+  },
+];
 let serverAiEnabled = true;
 let serverFullTextMode = 'ondemand';
 let customApiUrl: string | null = null;
@@ -421,9 +461,13 @@ export async function initLocalApp(): Promise<void> {
     }
 
     try {
-      const cached = await loadLiveCache();
+      const [cached, savedFeeds] = await Promise.all([loadLiveCache(), getSetting('cachedFeeds')]);
       liveArticles = cached.articles;
       liveQuestions = cached.questions;
+      if (savedFeeds) {
+        const parsed = JSON.parse(savedFeeds) as FeedInfo[];
+        if (Array.isArray(parsed) && parsed.length > 0) serverFeeds = parsed;
+      }
       if (liveArticles.length) {
         serverStatus = { ...serverStatus, liveCount: liveArticles.length, mode: 'live' };
       }
@@ -478,7 +522,7 @@ export async function syncWithServer(forceRefresh = false): Promise<{ synced: bo
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: '{}',
-      signal: AbortSignal.timeout(25_000),
+      signal: AbortSignal.timeout(55_000),
     });
     if (!r.ok) {
       const err = (await r.json().catch(() => null)) as { error?: string } | null;
@@ -488,7 +532,7 @@ export async function syncWithServer(forceRefresh = false): Promise<{ synced: bo
     added = rData.added || 0;
   }
 
-  const res = await fetch(`${base}/api/bundle`, { signal: AbortSignal.timeout(15_000) });
+  const res = await fetch(`${base}/api/bundle`, { signal: AbortSignal.timeout(55_000) });
   if (!res.ok) throw new Error(`Server responded with HTTP ${res.status}`);
   const bundle = (await res.json()) as {
     demo: boolean;
@@ -503,7 +547,10 @@ export async function syncWithServer(forceRefresh = false): Promise<{ synced: bo
   serverStatus = bundle.status;
   serverAiEnabled = bundle.aiEnabled !== false;
   serverFullTextMode = bundle.fullTextMode || 'ondemand';
-  serverFeeds = bundle.feeds || [];
+  if (Array.isArray(bundle.feeds) && bundle.feeds.length > 0) {
+    serverFeeds = bundle.feeds;
+    void setSetting('cachedFeeds', JSON.stringify(serverFeeds)).catch(() => {});
+  }
 
   if (Array.isArray(bundle.articles) && bundle.articles.length > 0) {
     liveArticles = bundle.articles;

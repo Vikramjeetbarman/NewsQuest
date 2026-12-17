@@ -82,7 +82,7 @@ function createWriter(title: string, subtitle: string) {
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
       doc.setTextColor(120, 120, 120);
-      doc.text('NewsQuest - Exam-Ready Current Affairs Notes', margin, pageHeight - 22);
+      doc.text('NewsQuest (Independent App) | Sources: https://pib.gov.in, thehindu.com, timesofindia.indiatimes.com', margin, pageHeight - 22);
       doc.text(`Page ${i} of ${total}`, pageWidth - margin - 52, pageHeight - 22);
     }
     return doc.output('datauristring');

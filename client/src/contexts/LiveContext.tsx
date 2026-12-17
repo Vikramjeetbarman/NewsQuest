@@ -23,6 +23,7 @@ interface LiveApi {
   toggleStar: (articleId: string) => Promise<boolean>;
   refreshStarred: () => Promise<void>;
   refreshMeta: () => Promise<void>;
+  retrySync: () => Promise<void>;
 }
 
 const Ctx = createContext<LiveApi | null>(null);
@@ -90,21 +91,39 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const retrySync = useCallback(async () => {
+    setSyncing(true);
+    try {
+      const res = await syncWithServer(false);
+      if (res.synced) {
+        setNewsVersion((v) => v + 1);
+        await refreshMeta();
+      }
+    } catch {
+      await refreshMeta();
+    } finally {
+      setSyncing(false);
+    }
+  }, [refreshMeta]);
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
       await initLocalApp();
       if (!cancelled) await refreshMeta();
-      for (let attempt = 0; attempt < 2; attempt++) {
+      for (let attempt = 0; attempt < 3; attempt++) {
         try {
           const res = await syncWithServer(false);
           if (!cancelled && res.synced) {
             setNewsVersion((v) => v + 1);
             await refreshMeta();
+            if (res.status.liveCount > 0 || attempt === 2) break;
+            await new Promise((r) => setTimeout(r, 5000));
+            continue;
           }
           break;
         } catch {
-          if (attempt === 0 && !cancelled) {
+          if (attempt < 2 && !cancelled) {
             await new Promise((r) => setTimeout(r, 4000));
           }
         }
@@ -168,8 +187,8 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   }, [refreshMeta]);
 
   const value = useMemo(
-    () => ({ meta, metaError, connected, syncing, status, newsVersion, lastNews, starredIds, toggleStar, refreshStarred, refreshMeta }),
-    [meta, metaError, connected, syncing, status, newsVersion, lastNews, starredIds, toggleStar, refreshStarred, refreshMeta],
+    () => ({ meta, metaError, connected, syncing, status, newsVersion, lastNews, starredIds, toggleStar, refreshStarred, refreshMeta, retrySync }),
+    [meta, metaError, connected, syncing, status, newsVersion, lastNews, starredIds, toggleStar, refreshStarred, refreshMeta, retrySync],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

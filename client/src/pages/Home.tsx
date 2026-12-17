@@ -16,7 +16,7 @@ import { Link } from 'react-router-dom';
 import { ArticleCardSkeleton } from '../components/ArticleCard';
 import { FrontPage } from '../components/FrontPage';
 import { SwipeStoryDeck } from '../components/SwipeStoryDeck';
-import { Typewriter, XPBar } from '../components/ui';
+import { NON_GOV_DISCLAIMER, Typewriter, XPBar } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useLive } from '../contexts/LiveContext';
 import { api } from '../lib/api';
@@ -160,11 +160,20 @@ export function HomePage() {
             ))}
           </h1>
           <motion.p variants={fadeUp} custom={2} className="mt-5 max-w-2xl text-lg leading-relaxed text-slate-400 sm:text-xl">
-            NewsQuest pulls fresh releases from the <b>Press Information Bureau</b>,{' '}
-            <b className="font-display font-bold italic text-slate-200">The Times of India</b>, and{' '}
+            NewsQuest pulls fresh releases from the <b>Press Information Bureau</b> (
+            <a href="https://pib.gov.in" target="_blank" rel="noopener noreferrer" className="underline hover:text-white">
+              pib.gov.in
+            </a>
+            ), <b className="font-display font-bold italic text-slate-200">The Times of India</b>, and{' '}
             <b className="font-display font-bold italic text-slate-200">The Hindu</b>, condenses them into section-wise digests and turns every story
-            into exam-grade MCQs - UPSC statements, match-the-following, spot the error and more.
+            into practice MCQs — statement analysis, match-the-following, spot the error and more.
           </motion.p>
+          <p className="mt-2 max-w-2xl text-xs text-slate-500">
+            {NON_GOV_DISCLAIMER}{' '}
+            <Link to="/sources" className="font-semibold underline hover:text-white">
+              View official sources
+            </Link>
+          </p>
           <motion.div variants={fadeUp} custom={3} className="mt-6 flex flex-wrap gap-3">
             <Link to="/arena?mode=daily" className="btn-cta">
               <Swords className="h-5 w-5" /> {daily?.done ? 'Enter the Arena' : 'Play Daily Challenge'}

@@ -5,9 +5,16 @@ import { Share } from '@capacitor/share';
 
 export const isNativeApp = () => Capacitor.isNativePlatform();
 
+export function safeExternalUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  const trimmed = url.trim();
+  return /^https?:\/\/[^\s"<>]+$/i.test(trimmed) ? trimmed : null;
+}
+
 export function openInDefaultBrowser(url: string) {
-  if (!/^https?:\/\//i.test(url)) return;
-  window.open(url, '_blank', 'noopener,noreferrer');
+  const safe = safeExternalUrl(url);
+  if (!safe) return;
+  window.open(safe, '_blank', 'noopener,noreferrer');
 }
 
 export async function hapticTap(kind: 'light' | 'success' | 'error' = 'light') {

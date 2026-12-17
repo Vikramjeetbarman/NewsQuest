@@ -505,6 +505,12 @@ export function ArenaPage() {
                     </button>
                   ))}
                 </div>
+                <p className="mt-1.5 text-[11px] text-slate-400">
+                  Independent practice scoring patterns only; NewsQuest does not represent UPSC, SSC, or any government body.{' '}
+                  <Link to="/sources" className="underline hover:text-white">
+                    Official sources
+                  </Link>
+                </p>
               </div>
               <div>
                 <div className="label mb-1.5">Paper length</div>

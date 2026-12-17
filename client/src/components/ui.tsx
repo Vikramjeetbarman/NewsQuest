@@ -44,13 +44,32 @@ export function DifficultyBadge({ d, className }: { d: Difficulty; className?: s
   );
 }
 
-const SRC: Partial<Record<SourceKey, { label: string; credit: string | null; className: string }>> = {
-  pib: { label: 'PIB', credit: 'Press Information Bureau (PIB), Government of India', className: 'font-display text-xs font-bold italic text-mauve bg-sage border-mauve' },
-  toi: { label: 'Times of India', credit: 'The Times of India', className: 'font-display text-xs font-bold italic text-mauve bg-bronze border-mauve' },
-  hindu: { label: 'The Hindu', credit: 'The Hindu', className: 'font-display text-xs font-bold italic text-peach bg-wood border-mauve' },
+const SRC: Partial<Record<SourceKey, { label: string; credit: string | null; home: string; className: string }>> = {
+  pib: {
+    label: 'PIB',
+    credit: 'Press Information Bureau (PIB), Government of India',
+    home: 'https://pib.gov.in',
+    className: 'font-display text-xs font-bold italic text-mauve bg-sage border-mauve',
+  },
+  toi: {
+    label: 'Times of India',
+    credit: 'The Times of India',
+    home: 'https://timesofindia.indiatimes.com',
+    className: 'font-display text-xs font-bold italic text-mauve bg-bronze border-mauve',
+  },
+  hindu: {
+    label: 'The Hindu',
+    credit: 'The Hindu',
+    home: 'https://www.thehindu.com',
+    className: 'font-display text-xs font-bold italic text-peach bg-wood border-mauve',
+  },
 };
-const FALLBACK_SRC = { label: 'NewsQuest', credit: null, className: 'font-mono text-[11px] font-bold uppercase tracking-wider text-mauve bg-bronze border-mauve' };
+const FALLBACK_SRC = { label: 'NewsQuest', credit: null, home: '', className: 'font-mono text-[11px] font-bold uppercase tracking-wider text-mauve bg-bronze border-mauve' };
 export const sourceCredit = (source: SourceKey) => (SRC[source] ?? FALLBACK_SRC).credit;
+export const sourceHome = (source: SourceKey) => (SRC[source] ?? FALLBACK_SRC).home;
+export const NON_GOV_DISCLAIMER =
+  'NewsQuest is an independent educational app and does not represent a government entity. It is not affiliated with, endorsed by, or authorized by the Government of India, PIB, UPSC, SSC, or any government body.';
+export const CONTACT_EMAIL = 'zeonvikram@gmail.com';
 export function SourceBadge({ source }: { source: SourceKey }) {
   const s = SRC[source] ?? FALLBACK_SRC;
   return <span className={cx('border-2 px-2 py-px leading-tight', s.className)}>{s.label}</span>;

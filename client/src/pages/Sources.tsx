@@ -5,14 +5,17 @@ import {
   CircleDashed,
   Clock,
   Database,
+  ExternalLink,
+  Mail,
   RefreshCw,
   ShieldAlert,
+  ShieldCheck,
   WifiOff,
   XCircle,
   type LucideIcon,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { PageHeader, Skeleton, Spinner, sectionLabel } from '../components/ui';
+import { CONTACT_EMAIL, NON_GOV_DISCLAIMER, PageHeader, Skeleton, Spinner, sectionLabel, sourceHome } from '../components/ui';
 import { useLive } from '../contexts/LiveContext';
 import { useToast } from '../contexts/ToastContext';
 import { api } from '../lib/api';
@@ -29,7 +32,7 @@ const STATUS: Record<FeedInfo['status'], { icon: LucideIcon; cls: string; label:
 
 export function SourcesPage() {
   const { toast } = useToast();
-  const { status: liveStatus, newsVersion, refreshMeta } = useLive();
+  const { status: liveStatus, newsVersion, syncing, refreshMeta } = useLive();
   const [data, setData] = useState<{ feeds: FeedInfo[]; status: PipelineStatus } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -42,7 +45,7 @@ export function SourcesPage() {
     const ac = new AbortController();
     void load(ac.signal);
     return () => ac.abort();
-  }, [load, newsVersion]);
+  }, [load, newsVersion, syncing]);
 
   const status = liveStatus ?? data?.status;
 
@@ -77,8 +80,48 @@ export function SourcesPage() {
           </button>
         }
       >
-        NewsQuest brings together public RSS releases from the Press Information Bureau (PIB), The Times of India, and The Hindu, summarises each story and creates exam-ready practice questions. NewsQuest is independent and not affiliated with any publisher.
+        {NON_GOV_DISCLAIMER} Summaries and exam-practice MCQs are generated from public releases with links back to each original source.
       </PageHeader>
+
+      <div className="card space-y-3 border-2 border-mauve bg-peach p-5 text-sm text-mauve">
+        <div className="flex items-start gap-3">
+          <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0" />
+          <div className="space-y-1">
+            <div className="font-display text-base font-bold">Official Source URLs &amp; Non-Government Notice</div>
+            <p className="text-xs leading-relaxed">
+              <b>Disclaimer:</b> {NON_GOV_DISCLAIMER}
+            </p>
+          </div>
+        </div>
+        <div className="grid gap-2 pt-1 sm:grid-cols-3">
+          {[
+            { name: 'Press Information Bureau (PIB)', url: 'https://pib.gov.in', note: 'Government of India press releases' },
+            { name: 'The Hindu', url: 'https://www.thehindu.com', note: 'Public national news RSS' },
+            { name: 'The Times of India', url: 'https://timesofindia.indiatimes.com', note: 'Public top stories RSS' },
+          ].map((src) => (
+            <a
+              key={src.url}
+              href={src.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center justify-between gap-2 rounded-xl border-2 border-mauve bg-sage px-3 py-2 text-xs text-mauve transition hover:bg-mauve hover:text-peach"
+            >
+              <div className="min-w-0">
+                <div className="truncate font-bold">{src.name}</div>
+                <div className="truncate font-mono text-[11px] opacity-80">{src.url}</div>
+              </div>
+              <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+            </a>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 border-t border-mauve/20 pt-2 text-xs">
+          <Mail className="h-3.5 w-3.5" />
+          <span>Publisher &amp; Support Contact:</span>
+          <a href={`mailto:${CONTACT_EMAIL}`} className="font-mono font-semibold underline">
+            {CONTACT_EMAIL}
+          </a>
+        </div>
+      </div>
 
       {status ? (
         <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
@@ -127,6 +170,16 @@ export function SourcesPage() {
                 <motion.tr key={f.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: Math.min(i * 0.02, 0.4) }} className="transition-colors hover:bg-bronze/30">
                   <td className="px-5 py-3">
                     <div className="font-medium text-white">{f.sourceName}</div>
+                    {sourceHome(f.source) && (
+                      <a
+                        href={sourceHome(f.source)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-400 underline hover:text-white"
+                      >
+                        {sourceHome(f.source)} <ExternalLink className="h-2.5 w-2.5" />
+                      </a>
+                    )}
                   </td>
                   <td className="px-3 py-3 text-slate-300">{f.section === 'auto' ? 'Auto-detect' : sectionLabel(f.section)}</td>
                   <td className="px-3 py-3">

@@ -1,19 +1,36 @@
 import { ShieldCheck } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { PageHeader } from '../components/ui';
+import { CONTACT_EMAIL, NON_GOV_DISCLAIMER, PageHeader } from '../components/ui';
 
 export function PrivacyPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <PageHeader eyebrow="Legal & Compliance" title={<>Privacy <span className="text-accent">Policy</span></>}>
-        Effective Date: December 15, 2026
+        Effective Date: December 17, 2026
       </PageHeader>
 
       <div className="card space-y-5 p-6 text-sm leading-relaxed text-slate-300">
         <div className="flex items-start gap-3 rounded-xl border-2 border-mauve bg-peach p-4 text-mauve">
           <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0" />
-          <div>
-            <b>Independent Educational App:</b> NewsQuest is not affiliated with, endorsed by, or sponsored by the Government of India, Press Information Bureau (PIB), The Times of India, or The Hindu.
+          <div className="space-y-1.5">
+            <div>
+              <b>Independent Educational App (Disclaimer):</b> {NON_GOV_DISCLAIMER}
+            </div>
+            <div className="text-xs">
+              <b>Official Public Sources Referenced:</b>{' '}
+              <a href="https://pib.gov.in" target="_blank" rel="noopener noreferrer" className="underline">
+                https://pib.gov.in
+              </a>{' '}
+              (Press Information Bureau),{' '}
+              <a href="https://www.thehindu.com" target="_blank" rel="noopener noreferrer" className="underline">
+                https://www.thehindu.com
+              </a>{' '}
+              (The Hindu), and{' '}
+              <a href="https://timesofindia.indiatimes.com" target="_blank" rel="noopener noreferrer" className="underline">
+                https://timesofindia.indiatimes.com
+              </a>{' '}
+              (The Times of India).
+            </div>
           </div>
         </div>
 
@@ -52,7 +69,7 @@ export function PrivacyPage() {
         <section className="space-y-1.5">
           <h2 className="font-display text-lg font-bold text-white">5. Contact</h2>
           <p>
-            Questions or privacy requests: <span className="font-mono text-white">zeonvikram@gmail.com</span>
+            Questions or privacy requests: <span className="font-mono text-white">{CONTACT_EMAIL}</span>
           </p>
         </section>
       </div>

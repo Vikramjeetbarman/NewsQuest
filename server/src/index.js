@@ -103,8 +103,9 @@ const PRIVACY_HTML = `<!doctype html>
 <body>
   <div class="box">
     <h1>NewsQuest Privacy Policy</h1>
-    <p><strong>Effective Date:</strong> December 15, 2026</p>
-    <p>NewsQuest is an independent current-affairs reading and exam-practice application. NewsQuest is not affiliated with or endorsed by the Government of India, Press Information Bureau (PIB), The Times of India, or The Hindu.</p>
+    <p><strong>Effective Date:</strong> December 17, 2026</p>
+    <p><strong>Disclaimer:</strong> NewsQuest is an independent educational current-affairs and quiz application and <strong>does not represent a government entity</strong>. NewsQuest is not affiliated with, endorsed by, or authorized by the Government of India, Press Information Bureau (PIB), UPSC, SSC, The Times of India, or The Hindu.</p>
+    <p><strong>Official Sources Referenced:</strong> Public government press releases are sourced from the Press Information Bureau (<a href="https://pib.gov.in" target="_blank" rel="noopener noreferrer">https://pib.gov.in</a>). Public news headlines are sourced from The Hindu (<a href="https://www.thehindu.com" target="_blank" rel="noopener noreferrer">https://www.thehindu.com</a>) and The Times of India (<a href="https://timesofindia.indiatimes.com" target="_blank" rel="noopener noreferrer">https://timesofindia.indiatimes.com</a>).</p>
     <h2>1. Data Stored on Your Device</h2>
     <p>Your local user profiles, solved question history, Vault saved questions, notes, study reminder settings, XP, streaks, coins, and achievements are stored strictly on your own device in local app storage (SQLite / IndexedDB). Exporting PDFs or backup files happens locally on your device only when initiated by you.</p>
     <h2>2. News &amp; Question Sync</h2>

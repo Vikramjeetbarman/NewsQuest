@@ -22,14 +22,14 @@ import { ArticleCard } from '../components/ArticleCard';
 import { SaveStoryButton } from '../components/SaveStoryButton';
 import { StarStoryButton } from '../components/StarStoryButton';
 import { StoryArt } from '../components/StoryArt';
-import { DifficultyBadge, EmptyState, SectionBadge, Skeleton, SourceBadge, Spinner, sourceCredit } from '../components/ui';
+import { DifficultyBadge, EmptyState, NON_GOV_DISCLAIMER, SectionBadge, Skeleton, SourceBadge, Spinner, sourceCredit, sourceHome } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useLive } from '../contexts/LiveContext';
 import { useToast } from '../contexts/ToastContext';
 import { api } from '../lib/api';
 import { buildArticlePdfBase64 } from '../lib/briefExport';
 import { cx, fmtDate, timeAgo } from '../lib/format';
-import { exportBinaryFile, openInDefaultBrowser } from '../lib/native';
+import { exportBinaryFile, openInDefaultBrowser, safeExternalUrl } from '../lib/native';
 import { DIFFICULTY_STYLE, SECTION_STYLE } from '../lib/sections';
 import { isSpeechSupported, speakLines, stopSpeaking } from '../lib/speech';
 import type { ArticleResponse, Difficulty } from '../lib/types';
@@ -46,8 +46,6 @@ const ENTITY_LABEL: Record<string, string> = {
   AWARD: 'Awards',
   TERM: 'Terms',
 };
-
-const safeLink = (u: string | null) => (u && /^https:\/\//i.test(u) ? u : null);
 
 export function ArticlePage() {
   const { id = '' } = useParams();
@@ -140,7 +138,8 @@ export function ArticlePage() {
 
   const a = data.article;
   const style = SECTION_STYLE[a.section];
-  const link = safeLink(a.link);
+  const link = safeExternalUrl(a.link);
+  const officialPortal = sourceHome(a.source);
   const paragraphs = (a.content || a.description)
     .split(/\n{1,}/)
     .map((p) => p.trim())
@@ -294,9 +293,30 @@ export function ArticlePage() {
           </div>
 
           {sourceCredit(a.source) && (
-            <p className="mt-6 text-sm italic text-slate-500">
-              Source: {sourceCredit(a.source)} · {fmtDate(a.publishedAt)}. Summary and questions by NewsQuest, based on the original release.
-            </p>
+            <div className="mt-6 space-y-1.5 rounded-xl border-2 border-mauve/25 bg-ink-900/60 p-3.5 text-xs text-slate-300">
+              <p className="italic">
+                Source: <b>{sourceCredit(a.source)}</b> · {fmtDate(a.publishedAt)}
+                {officialPortal && (
+                  <>
+                    {' '}
+                    (
+                    <a href={officialPortal} target="_blank" rel="noopener noreferrer" className="font-mono underline hover:text-white">
+                      {officialPortal}
+                    </a>
+                    )
+                  </>
+                )}
+                . Summary and practice questions by NewsQuest.
+              </p>
+              {a.source === 'pib' && (
+                <p className="text-[11px] text-slate-400">
+                  {NON_GOV_DISCLAIMER} Official PIB release portal:{' '}
+                  <a href="https://pib.gov.in" target="_blank" rel="noopener noreferrer" className="font-mono underline hover:text-white">
+                    https://pib.gov.in
+                  </a>
+                </p>
+              )}
+            </div>
           )}
 
           <div className="mt-6 flex flex-wrap gap-2 border-t-2 border-mauve/15 pt-5">

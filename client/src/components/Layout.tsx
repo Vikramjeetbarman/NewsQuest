@@ -7,9 +7,10 @@ import { useToast } from '../contexts/ToastContext';
 import { AnimatedBackground } from './AnimatedBackground';
 import { Logo, Masthead, MobileTabBar, Navbar } from './Navbar';
 import { Ticker } from './Ticker';
+import { CONTACT_EMAIL, NON_GOV_DISCLAIMER } from './ui';
 
 function OfflineBanner() {
-  const { meta, status, syncing } = useLive();
+  const { meta, status, syncing, retrySync } = useLive();
   if (!meta || status?.mode === 'live') return null;
   return (
     <div className="border-b-2 border-mauve bg-sage">
@@ -19,12 +20,23 @@ function OfflineBanner() {
         </span>
         <span className="order-last w-full italic sm:order-none sm:w-auto">
           {syncing
-            ? 'Syncing live editions from news sources — stories will appear shortly...'
-            : 'No stories loaded yet. Connect to the internet to fetch today’s live editions & quizzes.'}
+            ? 'Syncing live editions from news sources — stories may take up to 30–45s on server wake-up...'
+            : 'No stories loaded yet. Connect to the internet and tap Retry to fetch today’s live editions & quizzes.'}
         </span>
-        <Link to="/sources" className="ml-auto shrink-0 border-2 border-mauve px-2 py-0.5 font-condensed text-[11px] font-semibold uppercase tracking-[0.16em] text-mauve transition hover:bg-mauve hover:text-peach">
-          {syncing ? 'Status' : 'Refresh'}
-        </Link>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          {!syncing && (
+            <button
+              type="button"
+              onClick={() => void retrySync()}
+              className="border-2 border-mauve bg-mauve px-2 py-0.5 font-condensed text-[11px] font-semibold uppercase tracking-[0.16em] text-peach transition hover:opacity-90"
+            >
+              Retry
+            </button>
+          )}
+          <Link to="/sources" className="border-2 border-mauve px-2 py-0.5 font-condensed text-[11px] font-semibold uppercase tracking-[0.16em] text-mauve transition hover:bg-mauve hover:text-peach">
+            {syncing ? 'Status' : 'Sources'}
+          </Link>
+        </div>
       </div>
     </div>
   );
@@ -81,7 +93,21 @@ export function Layout() {
             <Logo />
             <p className="flex items-start justify-center gap-1.5 text-center italic md:px-6">
               <Sparkles className="-mt-0.5 h-3.5 w-3.5 shrink-0 text-mauve" />
-              Stories are summarised from releases of the Press Information Bureau (PIB), The Times of India, and The Hindu, with links to each original. NewsQuest is an independent educational app and is not affiliated with or endorsed by the Government of India or any publication.
+              <span>
+                {NON_GOV_DISCLAIMER} Official sources:{' '}
+                <a href="https://pib.gov.in" target="_blank" rel="noopener noreferrer" className="underline hover:text-white">
+                  pib.gov.in
+                </a>
+                ,{' '}
+                <a href="https://www.thehindu.com" target="_blank" rel="noopener noreferrer" className="underline hover:text-white">
+                  thehindu.com
+                </a>
+                ,{' '}
+                <a href="https://timesofindia.indiatimes.com" target="_blank" rel="noopener noreferrer" className="underline hover:text-white">
+                  timesofindia.indiatimes.com
+                </a>
+                . Contact: {CONTACT_EMAIL}
+              </span>
             </p>
             <div className="dateline flex flex-col items-center gap-1 text-center md:items-end md:text-right">
               <div className="flex gap-3">

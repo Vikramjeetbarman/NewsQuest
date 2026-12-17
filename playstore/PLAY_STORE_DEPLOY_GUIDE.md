@@ -6,12 +6,13 @@ All production files are built and stored in the workspace:
 
 - **Signed Android App Bundle (`.aab`):**
   - Gradle output: `client/android/app/build/outputs/bundle/release/app-release.aab`
-  - Convenience copy: `playstore/newsquest-v1.0.0-release-signed.aab`
+  - Convenience copy: `playstore/newsquest-v1.0.1-release-signed.aab`
 - **Debug Test APK (for installing directly on your phone before uploading):**
   - `client/android/app/build/outputs/apk/debug/app-debug.apk`
   - Convenience copy: `playstore/newsquest-debug.apk`
 - **App Icon (`512 × 512 px` PNG):** `playstore/app-icon-512.png`
-- **Feature Graphic (`1024 × 500 px` PNG):** `playstore/feature-graphic-1024x500.png`
+- **Feature Graphic (`1024 × 500 px` PNG, opaque):** `playstore/feature-graphic-1024x500.png`
+- **Phone Screenshots (`1080 × 1920 px`, `9:16` opaque PNG):** `playstore/screenshots/01-home.png` .. `08-profile.png`
 - **Live Privacy Policy URL:** `https://newsquest-ay3u.onrender.com/privacy`
 - **Upload Keystore Backup (keep private, NEVER share or commit to Git):**
   - `client/android/newsquest-upload.jks`
@@ -19,8 +20,8 @@ All production files are built and stored in the workspace:
 
 ### Build Metadata
 - **Package / Application ID:** `com.newsquest.exam`
-- **Version Code:** `1` (increment in `client/android/app/build.gradle` before every new Play Store release)
-- **Version Name:** `1.0.0`
+- **Version Code:** `2` (increment in `client/android/app/build.gradle` before every new Play Store release)
+- **Version Name:** `1.0.1`
 - **Min SDK:** Android 8.0 (`API 26`)
 - **Target / Compile SDK:** `API 37`
 - **Screen Security:** System `FLAG_SECURE` + `setRecentsScreenshotEnabled(false)` (API 33+) + Android 15 `DETECT_SCREEN_RECORDING` shield + web copy/print lock (screenshots, screen recording, screen sharing, and casting are blocked)
@@ -43,10 +44,7 @@ All production files are built and stored in the workspace:
    Point your cron job to **`https://newsquest-ay3u.onrender.com/healthz`** (returns lightweight `{ "ok": true, "uptime": ... }` JSON without querying RSS or AI).
 
 3. **Capture 2–8 Store Screenshots for Play Console:**
-   Because the Android app blocks screenshots via `FLAG_SECURE`, capture clean Play Store phone screenshots from the web preview instead:
-   - Run `npm run dev`
-   - Open `http://localhost:5173` in Chrome -> Open DevTools (`Cmd+Option+I`) -> Toggle Device Toolbar (`Cmd+Shift+M`) -> Set dimensions to `412 × 915` (or `1080 × 1920` scale)
-   - Capture screenshots of **Home**, **News Brief + Calendar**, **Swipe Deck**, **Quiz / Mock Mode**, **Vault**, and **Profile** (`9:16` portrait PNG/JPEG).
+   8 ready-to-upload `1080 × 1920 px` (`9:16`, 24-bit opaque PNG) screenshots are saved in `playstore/screenshots/`. If capturing fresh ones from Chrome DevTools, use `405 × 720` (`3x`) or `1080 × 1920` (stay within Play Console's `1:1` to `2:1` aspect ratio limit; avoid `412 × 915` which is `2.22:1`).
 
 ---
 
@@ -87,9 +85,10 @@ Open **Policy -> App content** from the left sidebar and complete each declarati
    - Appeal to children: **No**.
 
 6. **News apps declaration (IMPORTANT):**
-   - If Play Console asks *"Is your app a news app?"*: select **Yes** if classifying as a news digest/current affairs app, then provide the required source transparency details:
-     - NewsQuest aggregates public headlines/feeds from **Press Information Bureau (PIB)**, **Times of India**, and **The Hindu**, attributes every story to its original publisher, links to the original article, and includes a clear non-affiliation disclaimer in-app (`Independent Educational App` banner on **Sources** & **Privacy**).
-     - **Note:** Choosing Category = **Education** + clearly disclosing independent exam-prep summarization matches NewsQuest accurately and keeps review smooth.
+   - If Play Console asks *"Is your app a news app?"*: select **Yes** if your app aggregates or summarizes daily news/current affairs, and complete the questionnaire accurately:
+     - Contact email: `zeonvikram@gmail.com` (also displayed in-app on **Sources**, **Privacy Policy**, and footer).
+     - Sources: **Press Information Bureau (`https://pib.gov.in`)**, **The Hindu (`https://www.thehindu.com`)**, and **The Times of India (`https://timesofindia.indiatimes.com`)**, with every story linking back to its original article.
+     - Clearly state it is an independent educational news-summary and quiz application that **does not represent a government entity**.
 
 7. **Government apps declaration:**
    - If asked *"Is this app affiliated with a government entity?"*: select **No** (NewsQuest is an independent educational study app referencing public PIB press releases with explicit non-affiliation notices).
@@ -111,28 +110,36 @@ Go to **Grow users -> Store presence -> Main store listing**:
 - **App name (30 chars max):**
   `NewsQuest: Exam News & Quiz`
 - **Short description (80 chars max):**
-  `Daily PIB, Hindu & TOI news briefs with AI MCQs, Mock Tests & offline Vault.`
+  `Independent current-affairs briefs & practice quizzes from public news sources.`
 - **Full description (4000 chars max):**
   ```text
-  NewsQuest turns daily current affairs into exam-ready 60-second briefs and active-recall practice quizzes — designed specifically for UPSC, SSC, Banking, CDS, NDA, and State PSC aspirants.
+  NewsQuest turns public daily news and current affairs into 60-second study briefs and active-recall practice quizzes for students and competitive-exam aspirants.
+
+  DISCLAIMER: NewsQuest is an independent educational application and does not represent a government entity. NewsQuest is not affiliated with, endorsed by, sponsored by, or authorized by the Government of India, Press Information Bureau (PIB), or any government agency or news publisher.
+
+  OFFICIAL SOURCES OF INFORMATION
+  All public summaries and practice questions are generated from publicly accessible feeds with direct links back to the original source:
+  • Press Information Bureau (PIB), Government of India: https://pib.gov.in
+  • The Hindu: https://www.thehindu.com
+  • The Times of India: https://timesofindia.indiatimes.com
 
   KEY FEATURES
-  • Latest Editions & Section Digests: Read structured summaries sourced from PIB (Government of India), The Hindu, and Times of India across National, Economy, Polity & Governance, Science & Tech, Defence, and International Affairs.
-  • Exam Calendar Archives: Tap any date from the past 12 months to fetch news and practice questions for that exact day.
-  • Multiple Quiz Modes: Switch between Practice, Timed Blitz, Daily Challenge, and realistic Negative-Marking Mock Exams.
-  • Smart Vault & Spaced Review: Save any story's MCQs or missed questions to your Vault for spaced repetition and personal revision notes.
-  • Study Capsules (PDF & Audio): Listen to section digests hands-free with Speed Control or export clean printable PDF study capsules.
-  • Zero-Cloud Local Storage: Your profiles, solved history, Vault cards, notes, streaks, and XP stay securely on your own phone in local SQLite — fast and private, even offline after syncing.
+  • Latest Editions & Section Digests: Read structured summaries across National, Economy, Polity & Governance, Science & Tech, Environment, Health, and International Affairs, with direct links to original publisher articles.
+  • Exam Calendar Archives: Pick any date from the past 12 months to review news briefs and practice questions from that day.
+  • Practice Quiz Modes: Switch between Classic Practice, Timed Blitz, Daily Challenge, Survival, and timed Mock scoring presets.
+  • Smart Vault & Spaced Review: Save starred news briefs and missed questions to your Study Vault for spaced repetition and personal revision notes.
+  • Audio & PDF Study Notes: Listen to briefs hands-free with playback speed control or export printable PDF study notes.
+  • Private On-Device Storage: Local profiles, solved history, Vault cards, notes, streaks, and XP stay stored locally on your device in SQLite.
   • Screen Protection Built In: Blocks screenshots, screen recording, and screen sharing during study sessions.
 
-  Note: NewsQuest is an independent educational application and is not affiliated with, endorsed by, or sponsored by the Government of India, PIB, The Hindu, or Times of India.
+  Support & Source Inquiries: zeonvikram@gmail.com
   ```
 - **App category:** `Education` (Tags: `Exam preparation`, `Current affairs`, `Quiz`)
 - **Store listing contact:** `zeonvikram@gmail.com`
 - **Graphics to upload:**
   - App icon (`512 × 512`): `playstore/app-icon-512.png`
-  - Feature graphic (`1024 × 500`): `playstore/feature-graphic-1024x500.png`
-  - Phone screenshots (`2–8` images): captured from Chrome mobile view (`412 × 915`)
+  - Feature graphic (`1024 × 500`, opaque): `playstore/feature-graphic-1024x500.png`
+  - Phone screenshots (`2–8` images, `1080 × 1920`): `playstore/screenshots/01-home.png` .. `08-profile.png`
 
 ---
 
@@ -143,17 +150,16 @@ Go to **Grow users -> Store presence -> Main store listing**:
 2. Click **Create new release**.
 3. Under **App signing**, let Google Play manage your App Signing Key (**Use Google-generated key** / **Play App Signing** — your local `newsquest-upload.jks` acts as your **Upload Key**).
 4. Drag and drop:
-   - `playstore/newsquest-v1.0.0-release-signed.aab`
+   - `playstore/newsquest-v1.0.1-release-signed.aab`
    *(or `client/android/app/build/outputs/bundle/release/app-release.aab`)*
-5. Set **Release name:** `1.0.0 (1)`
+5. Set **Release name:** `1.0.1 (2)`
 6. **Release notes (`en-US` / `en-IN`):**
    ```text
-   Initial production release of NewsQuest:
-   - Daily section-wise news digests & swipe story deck
-   - Past 12 months Exam Calendar archives
-   - AI-enhanced briefs, Mock Exam mode, PDF export & Audio briefs
-   - Save-to-Vault spaced repetition flashcards
-   - System screenshot & screen-sharing protection
+   Release 1.0.1:
+   - Added clickable official source links (including https://pib.gov.in) across Articles, Sources, Footer, and Privacy Policy
+   - Added clear independent non-government entity disclaimer
+   - Improved offline source visibility and server wake-up sync reliability
+   - Removed unused manifest permissions and updated Android release configuration
    ```
 7. Click **Next -> Save -> Review release** -> fix any warnings -> **Start rollout**.
 

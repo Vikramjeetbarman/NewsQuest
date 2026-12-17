@@ -22,7 +22,7 @@ import { DateCalendarPicker } from '../components/DateCalendarPicker';
 import { StarStoryButton } from '../components/StarStoryButton';
 import { SwipeStoryDeck } from '../components/SwipeStoryDeck';
 import { WordCloud } from '../components/charts';
-import { EmptyState, Skeleton, Spinner } from '../components/ui';
+import { EmptyState, NON_GOV_DISCLAIMER, Skeleton, Spinner } from '../components/ui';
 import { useLive } from '../contexts/LiveContext';
 import { useToast } from '../contexts/ToastContext';
 import { api } from '../lib/api';
@@ -204,6 +204,21 @@ function BriefSection({
           </motion.li>
         ))}
       </ol>
+      <p className="mt-4 border-t border-mauve/20 pt-3 text-[11px] text-slate-400">
+        {NON_GOV_DISCLAIMER} Sources:{' '}
+        <a href="https://pib.gov.in" target="_blank" rel="noopener noreferrer" className="font-mono underline hover:text-white">
+          https://pib.gov.in
+        </a>
+        ,{' '}
+        <a href="https://www.thehindu.com" target="_blank" rel="noopener noreferrer" className="font-mono underline hover:text-white">
+          https://www.thehindu.com
+        </a>
+        ,{' '}
+        <a href="https://timesofindia.indiatimes.com" target="_blank" rel="noopener noreferrer" className="font-mono underline hover:text-white">
+          https://timesofindia.indiatimes.com
+        </a>
+        .
+      </p>
     </motion.div>
   );
 }

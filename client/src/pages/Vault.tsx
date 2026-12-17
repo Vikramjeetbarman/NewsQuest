@@ -28,13 +28,14 @@ import {
   SourceBadge,
   Spinner,
   sectionLabel,
+  sourceHome,
 } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useLive } from '../contexts/LiveContext';
 import { useToast } from '../contexts/ToastContext';
 import { api } from '../lib/api';
 import { cx, timeAgo } from '../lib/format';
-import { openInDefaultBrowser } from '../lib/native';
+import { openInDefaultBrowser, safeExternalUrl } from '../lib/native';
 import { DIFFICULTY_STYLE, PALETTE, SECTION_ORDER } from '../lib/sections';
 import type { Difficulty, SectionKey, StarredNewsItem, VaultItem } from '../lib/types';
 import { useStartQuiz } from '../lib/useStartQuiz';
@@ -48,7 +49,8 @@ function Item({ it, index, onChange, onRemove }: { it: VaultItem; index: number;
   const [note, setNote] = useState(it.note);
   const [savingNote, setSavingNote] = useState(false);
   const q = it.question;
-  const link = q?.source?.link && /^https?:\/\//i.test(q.source.link) ? q.source.link : null;
+  const link = safeExternalUrl(q?.source?.link);
+  const portal = q?.source ? sourceHome(q.source.source) : '';
 
   const patch = async (p: { note?: string; mastered?: boolean }) => {
     try {
@@ -149,6 +151,16 @@ function Item({ it, index, onChange, onRemove }: { it: VaultItem; index: number;
                     Source <ExternalLink className="h-3.5 w-3.5" />
                   </button>
                 )}
+                {portal && (
+                  <a
+                    href={portal}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn-ghost !py-1.5 font-mono text-[11px]"
+                  >
+                    {portal.replace(/^https?:\/\//, '')} <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
                 <button
                   onClick={async () => {
                     try {
@@ -186,7 +198,8 @@ function StarredNewsCard({
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState(item.note);
   const [savingNote, setSavingNote] = useState(false);
-  const link = item.link && /^https?:\/\//i.test(item.link) ? item.link : null;
+  const link = safeExternalUrl(item.link);
+  const portal = sourceHome(item.source);
 
   return (
     <motion.div
@@ -299,6 +312,16 @@ function StarredNewsCard({
                   >
                     Source <ExternalLink className="h-3.5 w-3.5" />
                   </button>
+                )}
+                {portal && (
+                  <a
+                    href={portal}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn-ghost !py-1.5 font-mono text-[11px]"
+                  >
+                    {portal.replace(/^https?:\/\//, '')} <ExternalLink className="h-3 w-3" />
+                  </a>
                 )}
                 <button
                   type="button"
