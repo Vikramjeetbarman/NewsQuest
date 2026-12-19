@@ -12,7 +12,6 @@ import {
   Flame,
   Gamepad2,
   LogIn,
-  LogOut,
   Pencil,
   Radio,
   Settings,
@@ -59,7 +58,7 @@ type ProfilePanel = 'stats' | 'saved' | 'achievements' | 'matches' | 'settings';
 type ChartView = 'radar' | 'activity' | 'types';
 
 export function ProfilePage() {
-  const { user, loading: authLoading, setUser, logout, deleteAccount, importBackup } = useAuth();
+  const { user, loading: authLoading, setUser, deleteAccount, importBackup } = useAuth();
   const { meta } = useLive();
   const { toast } = useToast();
   const nav = useNavigate();
@@ -181,39 +180,6 @@ export function ProfilePage() {
 
   return (
     <div className="space-y-4">
-      {/* Local Profile Notice */}
-      <motion.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="flex flex-col gap-3 rounded-2xl border-2 border-mauve bg-sage p-4 text-mauve shadow-hard-sm sm:flex-row sm:items-center sm:justify-between"
-      >
-        <div className="flex items-start gap-3">
-          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border-2 border-mauve bg-mauve text-peach">
-            <UserRound className="h-4 w-4" />
-          </div>
-          <div className="space-y-0.5">
-            <div className="font-display text-sm font-black text-mauve sm:text-base">
-              Local profile (@{u.username}) — saved on this device
-            </div>
-            <p className="text-xs leading-relaxed text-slate-300">
-              Your progress, Vault, notes, streaks, and coins are stored <b>locally on your phone/device</b> under your account — not on a cloud server. Sign out anytime to switch or create another profile.
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={async () => {
-            await logout();
-            toast('Signed out.', 'info');
-            nav('/login');
-          }}
-          className="btn-ghost shrink-0 whitespace-nowrap !py-2 !text-xs"
-        >
-          <LogOut className="h-3.5 w-3.5" />
-          Sign out
-        </button>
-      </motion.div>
-
       {/* Compact Hero Card */}
       <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} className="card relative overflow-hidden p-4 sm:p-5">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
@@ -642,6 +608,10 @@ export function ProfilePage() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <p className="px-1 text-center text-xs text-slate-500">
+        All progress is stored in your device&apos;s local storage. Uninstalling the app or clearing app data removes saved data — export a backup in Backup &amp; Settings anytime.
+      </p>
 
       <Modal open={pickAvatar} onClose={() => setPickAvatar(false)}>
         <h2 className="mb-4 font-display text-xl font-bold text-white">Pick your avatar</h2>

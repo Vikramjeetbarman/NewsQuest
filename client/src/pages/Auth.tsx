@@ -1,12 +1,11 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Eye, EyeOff, KeyRound, Lock, LogIn, LogOut, Upload, UserPlus, Users } from 'lucide-react';
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { Eye, EyeOff, KeyRound, LogIn, LogOut, Upload, UserPlus } from 'lucide-react';
+import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Logo } from '../components/Navbar';
 import { Spinner } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
-import { api, type LocalAccountSummary } from '../lib/api';
 import { cx } from '../lib/format';
 
 const USERNAME = /^[a-zA-Z0-9_.@+-]{3,64}$/;
@@ -14,24 +13,17 @@ const USERNAME = /^[a-zA-Z0-9_.@+-]{3,64}$/;
 export function AuthPage() {
   const [sp, setSp] = useSearchParams();
   const mode = sp.get('mode') === 'register' ? 'register' : 'login';
-  const { user, login, register, switchAccount, logout, importBackup } = useAuth();
+  const { user, login, register, logout, importBackup } = useAuth();
   const { toast } = useToast();
   const nav = useNavigate();
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const [profiles, setProfiles] = useState<LocalAccountSummary[]>([]);
-  const [unlockTarget, setUnlockTarget] = useState<LocalAccountSummary | null>(null);
-  const [unlockPin, setUnlockPin] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    void api.profiles().then(setProfiles).catch(() => {});
-  }, [user?.id]);
 
   const setMode = (m: 'login' | 'register') => {
     setError(null);
@@ -59,41 +51,6 @@ export function AuthPage() {
         await login(username.trim(), password);
         toast('Signed in!', 'success');
       }
-      nav('/profile');
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleQuickSwitch = async (p: LocalAccountSummary) => {
-    setError(null);
-    if (p.hasPin) {
-      setUnlockTarget(p);
-      setUnlockPin('');
-      return;
-    }
-    setBusy(true);
-    try {
-      await switchAccount(p.id);
-      toast(`Switched to ${p.displayName}`, 'success');
-      nav('/profile');
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleUnlock = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!unlockTarget) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await switchAccount(unlockTarget.id, unlockPin);
-      toast(`Welcome back, ${unlockTarget.displayName}!`, 'success');
       nav('/profile');
     } catch (err) {
       setError((err as Error).message);
@@ -162,56 +119,6 @@ export function AuthPage() {
               </button>
             </div>
           </div>
-        )}
-
-        {profiles.length > 0 && (
-          <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="card p-5">
-            <div className="mb-3 flex items-center gap-2 font-condensed text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">
-              <Users className="h-4 w-4 text-mauve" /> Saved profiles on this device
-            </div>
-            <div className="space-y-2">
-              {profiles.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleQuickSwitch(p)}
-                  className={cx(
-                    'flex w-full items-center gap-3 rounded-xl border-2 p-3 text-left transition',
-                    user?.id === p.id ? 'border-mauve bg-bronze text-mauve' : 'border-mauve/40 bg-ink-900 hover:border-mauve',
-                  )}
-                >
-                  <span className="text-3xl">{p.avatar}</span>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate font-display font-bold text-white">{p.displayName}</div>
-                    <div className="text-xs text-slate-400">
-                      @{p.username} · Lv {p.level.level} · {p.xp} XP
-                    </div>
-                  </div>
-                  {p.hasPin && <Lock className="h-4 w-4 shrink-0 text-slate-400" />}
-                </button>
-              ))}
-            </div>
-
-            {unlockTarget && (
-              <form onSubmit={handleUnlock} className="mt-4 space-y-3 border-t-2 border-mauve/20 pt-4">
-                <div className="text-xs font-semibold text-white">Enter PIN / password for {unlockTarget.displayName}</div>
-                <div className="flex gap-2">
-                  <input
-                    className="input"
-                    type="password"
-                    value={unlockPin}
-                    onChange={(e) => setUnlockPin(e.target.value)}
-                    placeholder="PIN or password"
-                    autoFocus
-                  />
-                  <button type="submit" disabled={busy} className="btn-primary shrink-0">
-                    Unlock
-                  </button>
-                </div>
-              </form>
-            )}
-          </motion.div>
         )}
 
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="card p-6 sm:p-8">
@@ -283,7 +190,7 @@ export function AuthPage() {
           </div>
 
           <p className="mt-5 flex items-center justify-center gap-1.5 text-center text-xs text-slate-500">
-            <KeyRound className="h-3.5 w-3.5 shrink-0" /> Stored safely on your device. Export a backup anytime in Profile.
+            <KeyRound className="h-3.5 w-3.5 shrink-0" /> All progress is stored locally on your device. Uninstalling or clearing app data removes it — export a backup in Profile anytime.
           </p>
         </motion.div>
       </div>
