@@ -522,7 +522,7 @@ export function NewsPage() {
       {error && <div className="card !bg-danger p-4 text-sm font-semibold text-black">{error}</div>}
 
       {searchingDate && (
-        <div className="card border-mauve/40 bg-bronze/25 px-4 py-3 text-xs font-semibold text-peach">
+        <div className="card border-mauve/40 bg-bronze/25 px-4 py-3 text-xs font-semibold text-mauve">
           Searching news sources &amp; generating briefs and quiz questions for {selectedDay}…
         </div>
       )}
@@ -573,7 +573,7 @@ export function NewsPage() {
               <div className="space-y-3">
                 <p>Archives older than 1 year are coming soon. Currently you can pick any date from the last 12 months.</p>
                 <div className="flex flex-wrap items-center justify-center gap-3">
-                  <button type="button" onClick={() => selectDay(null)} className="btn-subtle !px-4 !py-2 !text-xs text-peach">
+                  <button type="button" onClick={() => selectDay(null)} className="btn-ghost !px-4 !py-2 !text-xs">
                     Back to recent dates
                   </button>
                 </div>

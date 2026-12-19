@@ -19,7 +19,14 @@ export const SOURCES = {
 
 export const FEEDS = [
   { id: 'pib-releases', source: 'pib', section: 'auto', url: 'https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3' },
-  { id: 'toi-top', source: 'toi', section: 'auto', url: 'https://timesofindia.indiatimes.com/rssfeedstopstories.cms' },
+  {
+    id: 'toi-top',
+    source: 'toi',
+    section: 'auto',
+    url: 'https://timesofindia.indiatimes.com/rssfeedstopstories.cms',
+    fallbackQuery: 'site:timesofindia.indiatimes.com when:1d',
+    fallbackLimit: 30,
+  },
   { id: 'hindu-national', source: 'hindu', section: 'auto', url: 'https://www.thehindu.com/news/national/feeder/default.rss' },
 ];
 

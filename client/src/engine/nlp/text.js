@@ -165,4 +165,8 @@ export const phraseRegex = (phrase, flags = '') =>
 
 export const containsPhrase = (text, phrase) => phraseRegex(phrase, 'i').test(text);
 
-export const normKey = (s = '') => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+export const normKey = (s = '') =>
+  s
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
+    .trim();

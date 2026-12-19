@@ -10,7 +10,10 @@ const UA =
 const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@_', textNodeName: '#text', trimValues: true });
 
 export const feedState = new Map(
-  FEEDS.map((f) => [f.id, { ...f, status: 'pending', message: 'Not fetched yet', items: 0, lastAttempt: null, lastOk: null, ms: null, etag: null, lastModified: null }]),
+  FEEDS.map(({ fallbackQuery: _q, fallbackLimit: _l, ...f }) => [
+    f.id,
+    { ...f, status: 'pending', message: 'Not fetched yet', items: 0, lastAttempt: null, lastOk: null, ms: null, etag: null, lastModified: null },
+  ]),
 );
 
 const asArray = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
@@ -26,10 +29,19 @@ const httpUrl = (u) => {
   return /^https?:\/\/[^\s"<>]+$/i.test(s) ? s : null;
 };
 
+const ID_QUERY_PARAMS = new Set(['prid', 'id', 'aid', 'artid', 'article_id', 'storyid', 'newsid', 'modid', 'regid', 'lang']);
+
 export function normLink(link) {
   try {
     const u = new URL(link);
-    return `${u.hostname.toLowerCase().replace(/^www\./, '')}${u.pathname.replace(/\/+$/, '')}`;
+    const kept = [];
+    for (const [k, v] of u.searchParams.entries()) {
+      const kl = k.toLowerCase();
+      if (ID_QUERY_PARAMS.has(kl) && v) kept.push(`${kl}=${v}`);
+    }
+    kept.sort();
+    const base = `${u.hostname.toLowerCase().replace(/^www\./, '')}${u.pathname.replace(/\/+$/, '')}`;
+    return kept.length ? `${base}?${kept.join('&')}` : base;
   } catch {
     return link;
   }
@@ -92,6 +104,53 @@ function normalizeItem(item, feed, now) {
   };
 }
 
+async function fetchFallbackFeed(feed) {
+  const items = await fetchGoogleNewsSearch(feed.fallbackQuery);
+  const now = Date.now();
+  const limit = feed.fallbackLimit || 30;
+  const byKey = new Map();
+  for (const item of items) {
+    if (mapHistoricalSource(item?.source?.['@_url'] || '') !== feed.source) continue;
+    const title = cleanTitle(stripPublisherSuffix(stripHtml(txt(item.title))));
+    const link = httpUrl(txt(item.link) || txt(item.guid));
+    if (!title || !link || isNoisyHistoricalTitle(title) || FLUFF_RE.test(title)) continue;
+    const titleKey = normKey(title).slice(0, 120);
+    if (!titleKey || byKey.has(titleKey)) continue;
+    let published = Date.parse(txt(item.pubDate) || txt(item.published));
+    if (!Number.isFinite(published) || published > now + 5 * 60_000) published = now;
+    if (now - published > config.maxArticleAgeDays * 86_400_000) continue;
+    const rawDesc = txt(item.description).replace(/<font[^>]*>[\s\S]*?<\/font>/gi, ' ');
+    const cleanedDesc = stripHtml(rawDesc).trim();
+    const description =
+      cleanedDesc.length > title.length + 25 && !cleanedDesc.toLowerCase().startsWith(title.toLowerCase())
+        ? cleanedDesc.slice(0, 2500)
+        : title;
+    const section = feed.section === 'auto' ? classifySection(title, description) : feed.section;
+    const score = examRelevanceScore(title, section, false);
+    byKey.set(titleKey, {
+      score,
+      article: {
+        id: hash(normLink(link)),
+        source: feed.source,
+        section,
+        feedId: feed.id,
+        title,
+        titleKey,
+        link,
+        description,
+        content: '',
+        image: extractImage(item, rawDesc),
+        author: null,
+        publishedAt: published,
+      },
+    });
+  }
+  return [...byKey.values()]
+    .sort((a, b) => b.score - a.score || b.article.publishedAt - a.article.publishedAt)
+    .slice(0, limit)
+    .map((e) => e.article);
+}
+
 async function fetchFeed(feed) {
   const st = feedState.get(feed.id);
   const t0 = Date.now();
@@ -109,12 +168,48 @@ async function fetchFeed(feed) {
     const body = (await res.text()).slice(0, 6_000_000);
     if (!res.ok) {
       const blocked = res.status === 403 || res.status === 451 || looksBlocked(body);
-      Object.assign(st, { status: blocked ? 'blocked' : 'error', message: `HTTP ${res.status}${blocked ? ' - access blocked' : ''}` });
+      if (blocked && feed.fallbackQuery) {
+        const fbItems = await fetchFallbackFeed(feed);
+        if (fbItems.length > 0) {
+          Object.assign(st, {
+            status: 'ok',
+            message: `${fbItems.length} via Google News RSS (direct HTTP ${res.status})`,
+            items: fbItems.length,
+            lastOk: Date.now(),
+            ms: Date.now() - t0,
+            etag: null,
+            lastModified: null,
+          });
+          return fbItems;
+        }
+      }
+      Object.assign(st, { status: blocked ? 'blocked' : 'error', message: `HTTP ${res.status}${blocked ? ' - access blocked' : ''}`, items: 0, etag: null, lastModified: null });
       return [];
     }
     if (!/^\s*(<\?xml|<rss|<feed|<rdf)/i.test(body)) {
       const blocked = looksBlocked(body);
-      Object.assign(st, { status: blocked ? 'blocked' : 'error', message: blocked ? 'Blocked by a network filter (received an HTML block page)' : 'Response was not an RSS feed' });
+      if (blocked && feed.fallbackQuery) {
+        const fbItems = await fetchFallbackFeed(feed);
+        if (fbItems.length > 0) {
+          Object.assign(st, {
+            status: 'ok',
+            message: `${fbItems.length} via Google News RSS (direct blocked)`,
+            items: fbItems.length,
+            lastOk: Date.now(),
+            ms: Date.now() - t0,
+            etag: null,
+            lastModified: null,
+          });
+          return fbItems;
+        }
+      }
+      Object.assign(st, {
+        status: blocked ? 'blocked' : 'error',
+        message: blocked ? 'Blocked by a network filter (received an HTML block page)' : 'Response was not an RSS feed',
+        items: 0,
+        etag: null,
+        lastModified: null,
+      });
       return [];
     }
     const doc = parser.parse(body);
@@ -246,6 +341,10 @@ function isNoisyHistoricalTitle(title) {
   return false;
 }
 
+const PUBLISHER_SUFFIX_RE =
+  /\s+-\s+(Press Information Bureau|(?:www\.)?pib\.gov\.in|The Hindu|Frontline Magazine|BusinessLine|Sportstar|The Times of India|Times of India|PIB)\s*$/i;
+const stripPublisherSuffix = (title) => title.replace(PUBLISHER_SUFFIX_RE, '');
+
 function examRelevanceScore(title, section, isExamQuery) {
   let score = isExamQuery ? 2 : 0;
   if (EXAM_RE.test(title)) score += 3;
@@ -321,10 +420,7 @@ export async function fetchStoriesForDate(day) {
       const source = mapHistoricalSource(item?.source?.['@_url'] || '');
       if (!source) continue;
 
-      const rawTitle = stripHtml(txt(item.title)).replace(
-        /\s+-\s+(Press Information Bureau|(?:www\.)?pib\.gov\.in|The Hindu|Frontline Magazine|BusinessLine|Sportstar|The Times of India|Times of India|PIB)\s*$/i,
-        '',
-      );
+      const rawTitle = stripPublisherSuffix(stripHtml(txt(item.title)));
       const title = cleanTitle(rawTitle);
       const link = httpUrl(txt(item.link) || txt(item.guid));
       if (!title || !link || isNoisyHistoricalTitle(title)) continue;

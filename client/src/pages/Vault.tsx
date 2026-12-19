@@ -255,7 +255,7 @@ function StarredNewsCard({
                 <ul className="space-y-1.5 text-sm text-slate-300">
                   {item.bullets.slice(0, 5).map((b, bi) => (
                     <li key={bi} className="flex gap-2">
-                      <span className="font-mono text-xs font-bold text-peach">{bi + 1}.</span>
+                      <span className="font-mono text-xs font-bold text-mauve">{bi + 1}.</span>
                       <span>{b}</span>
                     </li>
                   ))}

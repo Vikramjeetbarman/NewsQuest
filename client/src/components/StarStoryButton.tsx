@@ -41,8 +41,8 @@ export function StarStoryButton({ articleId, variant = 'ghost', disabled = false
         className={cx(
           'grid h-7 w-7 shrink-0 place-items-center border transition disabled:opacity-60',
           starred
-            ? 'border-amber-400/50 bg-amber-400/20 text-amber-300'
-            : 'border-mauve/35 bg-bronze/35 text-slate-300 hover:border-amber-400/50 hover:text-amber-200',
+            ? 'border-mauve bg-mauve text-peach hover:bg-mauve/90'
+            : 'border-mauve/50 bg-peach text-mauve hover:border-mauve hover:bg-mauve hover:text-peach',
           className,
         )}
       >
@@ -62,8 +62,8 @@ export function StarStoryButton({ articleId, variant = 'ghost', disabled = false
         className={cx(
           'flex items-center gap-1 border px-2 py-0.5 font-condensed text-[11px] font-semibold uppercase tracking-wider transition disabled:opacity-60',
           starred
-            ? 'border-amber-400/50 bg-amber-400/15 text-amber-300'
-            : 'border-mauve/40 bg-bronze/40 text-peach hover:border-amber-400/50 hover:bg-amber-400/15 hover:text-amber-200',
+            ? 'border-mauve bg-mauve text-peach hover:bg-mauve/90'
+            : 'border-mauve/50 bg-peach text-mauve hover:border-mauve hover:bg-mauve hover:text-peach',
           className,
         )}
       >
@@ -79,7 +79,7 @@ export function StarStoryButton({ articleId, variant = 'ghost', disabled = false
       onClick={onToggle}
       disabled={busy || disabled}
       title={starred ? 'Remove from Starred News in Vault' : 'Star this news story in your Vault'}
-      className={cx('btn-ghost', starred && '!border-amber-400/50 !text-amber-300', className)}
+      className={cx('btn-ghost', starred && '!border-mauve !bg-mauve !text-peach', className)}
     >
       {busy ? <Spinner className="h-4 w-4" /> : <Star className={cx('h-4 w-4', starred && 'fill-current')} />}
       {starred ? 'Starred in Vault' : 'Star news'}

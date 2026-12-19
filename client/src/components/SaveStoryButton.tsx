@@ -62,8 +62,8 @@ export function SaveStoryButton({
         className={cx(
           'flex items-center gap-1 border px-2 py-0.5 font-condensed text-[11px] font-semibold uppercase tracking-wider transition disabled:opacity-60',
           saved
-            ? 'border-lime/40 bg-lime/15 text-lime'
-            : 'border-mauve/40 bg-bronze/40 text-peach hover:border-mauve hover:bg-mauve hover:text-white',
+            ? 'border-mauve bg-mauve text-peach hover:bg-mauve/90'
+            : 'border-mauve/50 bg-peach text-mauve hover:border-mauve hover:bg-mauve hover:text-peach',
           className,
         )}
       >
@@ -87,7 +87,7 @@ export function SaveStoryButton({
       title="Save this story's MCQs to your Vault for spaced review"
       className={cx(
         variant === 'sidebar' ? 'btn-subtle w-full justify-center' : 'btn-ghost',
-        saved && '!border-lime/40 !text-lime',
+        saved && '!border-mauve !bg-mauve !text-peach',
         className,
       )}
     >
