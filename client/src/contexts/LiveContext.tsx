@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from '../lib/api';
-import { getConfiguredApiBase, initLocalApp, syncWithServer } from '../lib/localApp';
-import type { Meta, PipelineStatus, SectionKey } from '../lib/types';
+import { getActiveLanguage, getConfiguredApiBase, initLocalApp, setActiveLanguage, syncWithServer } from '../lib/localApp';
+import type { LanguageFilter, Meta, PipelineStatus, SectionKey } from '../lib/types';
 import { useAuth } from './AuthContext';
 import { useToast } from './ToastContext';
 
@@ -18,6 +18,8 @@ interface LiveApi {
   syncing: boolean;
   status: PipelineStatus | null;
   newsVersion: number;
+  language: LanguageFilter;
+  setLanguage: (lang: LanguageFilter) => void;
   lastNews: NewsEvent | null;
   starredIds: Set<string>;
   toggleStar: (articleId: string) => Promise<boolean>;
@@ -37,6 +39,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   const [syncing, setSyncing] = useState(true);
   const [status, setStatus] = useState<PipelineStatus | null>(null);
   const [newsVersion, setNewsVersion] = useState(0);
+  const [language, setLanguageState] = useState<LanguageFilter>(() => getActiveLanguage());
   const [lastNews, setLastNews] = useState<NewsEvent | null>(null);
   const [starredIds, setStarredIds] = useState<Set<string>>(() => new Set());
   const retry = useRef(1000);
@@ -186,9 +189,34 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     };
   }, [refreshMeta]);
 
+  const setLanguage = useCallback(
+    (next: LanguageFilter) => {
+      setActiveLanguage(next);
+      setLanguageState(next);
+      setNewsVersion((v) => v + 1);
+      void refreshMeta();
+    },
+    [refreshMeta],
+  );
+
   const value = useMemo(
-    () => ({ meta, metaError, connected, syncing, status, newsVersion, lastNews, starredIds, toggleStar, refreshStarred, refreshMeta, retrySync }),
-    [meta, metaError, connected, syncing, status, newsVersion, lastNews, starredIds, toggleStar, refreshStarred, refreshMeta, retrySync],
+    () => ({
+      meta,
+      metaError,
+      connected,
+      syncing,
+      status,
+      newsVersion,
+      language,
+      setLanguage,
+      lastNews,
+      starredIds,
+      toggleStar,
+      refreshStarred,
+      refreshMeta,
+      retrySync,
+    }),
+    [meta, metaError, connected, syncing, status, newsVersion, language, setLanguage, lastNews, starredIds, toggleStar, refreshStarred, refreshMeta, retrySync],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

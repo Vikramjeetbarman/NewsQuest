@@ -151,7 +151,13 @@ export function FrontPage({ stories }: { stories: ArticleCard[] | null }) {
                   </figure>
 
                   <div className="flex min-w-0 flex-col">
-                    <p className="line-clamp-max-h-[85px] overflow-hidden text-[13px] leading-[17px] text-slate-300 first-letter:float-left first-letter:mr-1 first-letter:mt-0.5 first-letter:font-display first-letter:font-black first-letter:text-[2.6rem] first-letter:font-black first-letter:leading-[0.8] first-letter:text-mauve sm:max-h-[102px]">
+                    <p
+                      className={cx(
+                        'max-h-[85px] overflow-hidden text-[13px] leading-[17px] text-slate-300 sm:max-h-[102px]',
+                        /^[A-Za-z]/.test(lead.tldr || lead.description) &&
+                          'first-letter:float-left first-letter:mr-1 first-letter:mt-0.5 first-letter:font-display first-letter:text-[2.6rem] first-letter:font-black first-letter:leading-[0.8] first-letter:text-mauve',
+                      )}
+                    >
                       {lead.tldr || lead.description}
                     </p>
                     <Link to={`/article/${lead.id}`} className="dateline mt-auto pt-1 !text-[11px] !tracking-wider !text-mauve hover:underline">

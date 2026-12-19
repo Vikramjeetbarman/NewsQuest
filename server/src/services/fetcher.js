@@ -1,7 +1,7 @@
 import { XMLParser } from 'fast-xml-parser';
 import { config } from '../config.js';
 import { classifySection } from '../nlp/analyze.js';
-import { cleanTitle, contentTokens, decodeEntities, normKey, stripHtml } from '../nlp/text.js';
+import { cleanTitle, contentTokens, decodeEntities, detectLang, normKey, stripHtml } from '../nlp/text.js';
 import { HttpError, hash } from '../util.js';
 import { FEEDS, isAllowedHost } from './feeds.js';
 
@@ -10,7 +10,7 @@ const UA =
 const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@_', textNodeName: '#text', trimValues: true });
 
 export const feedState = new Map(
-  FEEDS.map(({ fallbackQuery: _q, fallbackLimit: _l, ...f }) => [
+  FEEDS.map(({ gnewsQuery: _g, fallbackQuery: _q, fallbackLimit: _l, langFilter: _f, ...f }) => [
     f.id,
     { ...f, status: 'pending', message: 'Not fetched yet', items: 0, lastAttempt: null, lastOk: null, ms: null, etag: null, lastModified: null },
   ]),
@@ -100,12 +100,13 @@ function normalizeItem(item, feed, now) {
     content,
     image: extractImage(item, rawDesc),
     author: stripHtml(txt(item['dc:creator'])) || txt(item.author).slice(0, 120) || null,
+    lang: detectLang(`${title} ${description}`),
     publishedAt: published,
   };
 }
 
-async function fetchFallbackFeed(feed) {
-  const items = await fetchGoogleNewsSearch(feed.fallbackQuery);
+async function fetchFallbackFeed(feed, query = feed.fallbackQuery) {
+  const items = await fetchGoogleNewsSearch(query);
   const now = Date.now();
   const limit = feed.fallbackLimit || 30;
   const byKey = new Map();
@@ -125,6 +126,8 @@ async function fetchFallbackFeed(feed) {
       cleanedDesc.length > title.length + 25 && !cleanedDesc.toLowerCase().startsWith(title.toLowerCase())
         ? cleanedDesc.slice(0, 2500)
         : title;
+    const lang = detectLang(`${title} ${description}`);
+    if (feed.langFilter && lang !== feed.langFilter) continue;
     const section = feed.section === 'auto' ? classifySection(title, description) : feed.section;
     const score = examRelevanceScore(title, section, false);
     byKey.set(titleKey, {
@@ -141,6 +144,7 @@ async function fetchFallbackFeed(feed) {
         content: '',
         image: extractImage(item, rawDesc),
         author: null,
+        lang,
         publishedAt: published,
       },
     });
@@ -155,6 +159,25 @@ async function fetchFeed(feed) {
   const st = feedState.get(feed.id);
   const t0 = Date.now();
   st.lastAttempt = t0;
+  if (feed.gnewsQuery) {
+    try {
+      const items = await fetchFallbackFeed(feed, feed.gnewsQuery);
+      Object.assign(st, {
+        status: items.length > 0 ? 'ok' : 'error',
+        message: items.length > 0 ? `${items.length} English stories (Google News RSS)` : 'No matching stories returned',
+        items: items.length,
+        lastOk: items.length > 0 ? Date.now() : st.lastOk,
+        ms: Date.now() - t0,
+        etag: null,
+        lastModified: null,
+      });
+      return items;
+    } catch (err) {
+      const [status, message] = describeError(err);
+      Object.assign(st, { status, message, items: 0, ms: Date.now() - t0, etag: null, lastModified: null });
+      return [];
+    }
+  }
   const headers = { 'User-Agent': UA, Accept: 'application/rss+xml, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.5' };
   if (st.etag) headers['If-None-Match'] = st.etag;
   if (st.lastModified) headers['If-Modified-Since'] = st.lastModified;
@@ -483,6 +506,7 @@ export async function fetchStoriesForDate(day) {
           content: '',
           image: extractImage(item, rawDesc),
           author: null,
+          lang: detectLang(`${title} ${extraUseful}`),
           publishedAt: published,
         },
       });

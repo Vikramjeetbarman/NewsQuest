@@ -19,6 +19,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArticleCardSkeleton } from '../components/ArticleCard';
 import { DateCalendarPicker } from '../components/DateCalendarPicker';
+import { LanguageSwitch } from '../components/LanguageSwitch';
 import { StarStoryButton } from '../components/StarStoryButton';
 import { SwipeStoryDeck } from '../components/SwipeStoryDeck';
 import { WordCloud } from '../components/charts';
@@ -515,6 +516,10 @@ export function NewsPage() {
             );
           })}
         </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <LanguageSwitch variant="pill" />
       </div>
 
       <DateCalendarPicker availableDates={availableDates} selectedDay={selectedDay} onSelectDay={selectDay} />

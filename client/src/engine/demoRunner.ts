@@ -1,9 +1,10 @@
 import { buildDigest } from './nlp/analyze.js';
+import { detectLang } from './nlp/text.js';
 import { DIFFICULTIES, QUESTION_TYPES } from './quiz/generators.js';
 import { SECTIONS, SOURCES } from './services/feeds.js';
-import type { Difficulty, SectionKey, SourceKey } from '../lib/types';
+import type { ArticleLang, Difficulty, SectionKey, SourceKey } from '../lib/types';
 
-export { DIFFICULTIES, QUESTION_TYPES, SECTIONS, SOURCES, buildDigest };
+export { DIFFICULTIES, QUESTION_TYPES, SECTIONS, SOURCES, buildDigest, detectLang };
 
 export interface EngineArticle {
   id: string;
@@ -17,6 +18,7 @@ export interface EngineArticle {
   content: string;
   image: string | null;
   author: string | null;
+  lang?: ArticleLang;
   publishedAt: number;
   fetchedAt: number;
   summary: { tldr: string; points: string[]; readingTime: number; ai?: boolean };

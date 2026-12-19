@@ -84,7 +84,9 @@ export function ArticleCard({ a, index = 0, featured = false }: { a: Card; index
             className={cx(
               'text-sm leading-relaxed text-slate-400',
               featured
-                ? 'line-clamp-4 first-letter:float-left first-letter:mr-1.5 first-letter:mt-1 first-letter:font-display first-letter:text-5xl first-letter:font-black first-letter:leading-[0.8] first-letter:text-mauve'
+                ? /^[A-Za-z]/.test(a.tldr || a.description)
+                  ? 'line-clamp-4 first-letter:float-left first-letter:mr-1.5 first-letter:mt-1 first-letter:font-display first-letter:text-5xl first-letter:font-black first-letter:leading-[0.8] first-letter:text-mauve'
+                  : 'line-clamp-4'
                 : 'line-clamp-2',
             )}
           >

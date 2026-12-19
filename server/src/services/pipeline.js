@@ -1,5 +1,6 @@
 import { config } from '../config.js';
 import { analyzeArticle, corpusAdd, corpusReset } from '../nlp/analyze.js';
+import { detectLang } from '../nlp/text.js';
 import { generateFor, saveQuestions } from '../quiz/engine.js';
 import { HttpError } from '../util.js';
 import { aiEnabled, aiEnhance } from './ai.js';
@@ -49,6 +50,7 @@ export function ingest(items, { isDemo = false } = {}) {
       content: it.content || '',
       image: it.image || null,
       author: it.author || null,
+      lang: it.lang || detectLang(`${it.title} ${it.description}`),
       publishedAt: it.publishedAt,
       fetchedAt: now,
       summary: an.summary,

@@ -4,6 +4,7 @@ import {
   SECTIONS,
   SOURCES,
   buildDigest,
+  detectLang,
   type EngineArticle,
   type EngineQuestion,
 } from '../engine/demoRunner';
@@ -49,6 +50,7 @@ import type {
   Achievement,
   AnswerResult,
   ArticleCard,
+  ArticleLang,
   ArticleResponse,
   Catalog,
   DailyStatus,
@@ -56,6 +58,7 @@ import type {
   Digest,
   ExamPreset,
   FeedInfo,
+  LanguageFilter,
   LevelInfo,
   Meta,
   ModeInfo,
@@ -478,8 +481,47 @@ export async function initLocalApp(): Promise<void> {
   return initPromise;
 }
 
+const LANG_STORAGE_KEY = 'nq.language';
+
+function readStoredLanguage(): LanguageFilter {
+  try {
+    const v = typeof window !== 'undefined' ? window.localStorage.getItem(LANG_STORAGE_KEY) : null;
+    if (v === 'en' || v === 'hi' || v === 'all') return v;
+  } catch {}
+  return 'en';
+}
+
+let activeLanguage: LanguageFilter = readStoredLanguage();
+
+export function getActiveLanguage(): LanguageFilter {
+  return activeLanguage;
+}
+
+export function setActiveLanguage(lang: LanguageFilter): void {
+  activeLanguage = lang;
+  try {
+    if (typeof window !== 'undefined') window.localStorage.setItem(LANG_STORAGE_KEY, lang);
+  } catch {}
+}
+
+export function articleLang(a: Pick<EngineArticle, 'lang' | 'title' | 'description'>): ArticleLang {
+  if (a.lang === 'en' || a.lang === 'hi') return a.lang;
+  return detectLang(`${a.title} ${a.description}`) as ArticleLang;
+}
+
+function matchesLanguage(a: Pick<EngineArticle, 'lang' | 'title' | 'description'>): boolean {
+  if (activeLanguage === 'all') return true;
+  return articleLang(a) === activeLanguage;
+}
+
 function activeScope(): { isDemo: boolean; articles: EngineArticle[]; questions: EngineQuestion[] } {
-  return { isDemo: false, articles: liveArticles, questions: liveQuestions };
+  if (activeLanguage === 'all') {
+    return { isDemo: false, articles: liveArticles, questions: liveQuestions };
+  }
+  const articles = liveArticles.filter(matchesLanguage);
+  const ids = new Set(articles.map((a) => a.id));
+  const questions = liveQuestions.filter((q) => ids.has(q.articleId));
+  return { isDemo: false, articles, questions };
 }
 
 function toCard(a: EngineArticle, qCounts: Map<string, number>): ArticleCard {
@@ -497,6 +539,7 @@ function toCard(a: EngineArticle, qCounts: Map<string, number>): ArticleCard {
     readingTime: a.summary?.readingTime || 1,
     keywords: (a.keywords || []).slice(0, 4).map((k) => k.text),
     questionCount: qCounts.get(a.id) || 0,
+    lang: articleLang(a),
     isDemo: a.isDemo,
     deep: a.deep,
     ai: a.ai,
@@ -618,13 +661,13 @@ function mergedScopeForDay(day?: string): { articles: EngineArticle[]; questions
     }
   }
   for (const a of cached.articles) {
-    if (artMap.has(a.id) || titleKeys.has(a.titleKey)) continue;
+    if (!matchesLanguage(a) || artMap.has(a.id) || titleKeys.has(a.titleKey)) continue;
     artMap.set(a.id, a);
     titleKeys.add(a.titleKey);
   }
   const qMap = new Map<string, EngineQuestion>();
-  for (const q of cached.questions) qMap.set(q.id, q);
-  for (const q of base.questions) if (!qMap.has(q.id)) qMap.set(q.id, q);
+  for (const q of cached.questions) if (artMap.has(q.articleId)) qMap.set(q.id, q);
+  for (const q of base.questions) if (artMap.has(q.articleId) && !qMap.has(q.id)) qMap.set(q.id, q);
   return {
     articles: [...artMap.values()],
     questions: [...qMap.values()],
@@ -687,7 +730,7 @@ export async function getAvailableNewsDates(section?: SectionKey): Promise<{ day
   const addAll = (list: EngineArticle[]) => {
     for (const a of list) {
       const tk = `${dayKey(a.publishedAt)}:${a.titleKey}`;
-      if (seen.has(a.id) || seenKeys.has(tk)) continue;
+      if (!matchesLanguage(a) || seen.has(a.id) || seenKeys.has(tk)) continue;
       seen.add(a.id);
       seenKeys.add(tk);
       if (section && a.section !== section) continue;
@@ -821,7 +864,7 @@ export async function getArticleDetail(id: string): Promise<ArticleResponse> {
   const keyEnts = (x: EngineArticle) => (x.entities || []).filter((e) => !['MISC', 'TERM'].includes(e.type) && e.text !== 'India');
   const ents = new Set(keyEnts(a).slice(0, 6).map((e) => e.text.toLowerCase()));
   const related = poolArticles
-    .filter((o) => o.id !== a.id)
+    .filter((o) => o.id !== a.id && matchesLanguage(o))
     .slice(0, 40)
     .map((o) => {
       const shared = new Set(keyEnts(o).filter((e) => ents.has(e.text.toLowerCase())).map((e) => e.text.toLowerCase())).size;
@@ -1233,6 +1276,8 @@ async function pickQuizQuestions(
 ): Promise<EngineQuestion[]> {
   let { articles, questions } = mergedScopeForDay(filters.day);
   if (filters.articleId) {
+    articles = [...liveArticles];
+    questions = [...liveQuestions];
     const hist = findDateArchiveForArticle(filters.articleId);
     if (hist) {
       articles = [...hist.bundle.articles, ...articles];

@@ -170,3 +170,5 @@ export const normKey = (s = '') =>
     .toLowerCase()
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
     .trim();
+
+export const detectLang = (s = '') => (/[\u0900-\u097F]/.test(String(s)) ? 'hi' : 'en');

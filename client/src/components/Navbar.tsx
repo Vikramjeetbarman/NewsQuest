@@ -23,6 +23,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useLive } from '../contexts/LiveContext';
 import { cx, fmtNum } from '../lib/format';
 import { setSoundEnabled, soundEnabled } from '../lib/sound';
+import { LanguageSwitch } from './LanguageSwitch';
 import { ProgressRing } from './ui';
 
 const LINKS = [
@@ -187,6 +188,7 @@ export function Navbar({ compact = false }: { compact?: boolean }) {
         </nav>
 
         <div className="col-start-3 flex items-center justify-end gap-2">
+          <LanguageSwitch className="hidden sm:inline-flex" />
           {showPlay && (
             <Link to="/arena?mode=daily" className="btn-cta hidden !min-h-0 !px-3 !py-1.5 !text-xs !tracking-[0.16em] sm:inline-flex" title="Play today's challenge">
               <Swords className="h-4 w-4" /> Play
@@ -250,6 +252,9 @@ export function Navbar({ compact = false }: { compact?: boolean }) {
             className="overflow-hidden border-t-2 border-mauve lg:hidden"
           >
             <div className="flex flex-col gap-1 p-3">
+              <div className="mb-2 px-1">
+                <LanguageSwitch variant="pill" />
+              </div>
               {[
                 { to: '/sources', label: 'News sources', icon: Radio },
                 { to: '/privacy', label: 'Privacy Policy', icon: ShieldCheck },

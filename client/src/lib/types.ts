@@ -11,6 +11,8 @@ export type SectionKey =
   | 'entertainment';
 
 export type SourceKey = 'pib' | 'toi' | 'hindu';
+export type ArticleLang = 'en' | 'hi';
+export type LanguageFilter = 'en' | 'hi' | 'all';
 export type Difficulty = 'easy' | 'medium' | 'hard' | 'expert';
 export type ModeKey = 'classic' | 'blitz' | 'survival' | 'mock' | 'daily' | 'practice' | 'article';
 export type ExamPreset = 'upsc' | 'ssc' | 'none';
@@ -69,6 +71,7 @@ export interface ArticleCard {
   readingTime: number;
   keywords: string[];
   questionCount: number;
+  lang?: ArticleLang;
   isDemo: boolean;
   deep: boolean;
   ai: boolean;
