@@ -12,6 +12,7 @@ import {
   Flame,
   Gamepad2,
   LogIn,
+  LogOut,
   Pencil,
   Radio,
   Settings,
@@ -58,7 +59,7 @@ type ProfilePanel = 'stats' | 'saved' | 'achievements' | 'matches' | 'settings';
 type ChartView = 'radar' | 'activity' | 'types';
 
 export function ProfilePage() {
-  const { user, loading: authLoading, setUser, continueInstant, deleteAccount, importBackup } = useAuth();
+  const { user, loading: authLoading, setUser, continueInstant, logout, deleteAccount, importBackup } = useAuth();
   const { meta } = useLive();
   const { toast } = useToast();
   const nav = useNavigate();
@@ -129,6 +130,7 @@ export function ProfilePage() {
     );
 
   const u = p.user;
+  const isStarterProfile = /^reader(_|$)/i.test(u.username);
   const accuracy = u.stats.answered ? u.stats.correct / u.stats.answered : 0;
   const unlocked = p.achievements.filter((a) => a.unlockedAt).length;
 
@@ -180,6 +182,55 @@ export function ProfilePage() {
 
   return (
     <div className="space-y-4">
+      {/* Local Profile Notice */}
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        className={cx(
+          'flex flex-col gap-3 rounded-2xl border-2 border-mauve p-4 shadow-hard-sm sm:flex-row sm:items-center sm:justify-between',
+          isStarterProfile ? 'bg-peach text-mauve' : 'bg-sage text-mauve',
+        )}
+      >
+        <div className="flex items-start gap-3">
+          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border-2 border-mauve bg-mauve text-peach">
+            <UserRound className="h-4 w-4" />
+          </div>
+          <div className="space-y-0.5">
+            <div className="font-display text-sm font-black text-mauve sm:text-base">
+              {isStarterProfile
+                ? 'Already signed in to explore (starter local profile)'
+                : `Local profile (@${u.username}) — saved on this device`}
+            </div>
+            <p className="text-xs leading-relaxed text-slate-300">
+              {isStarterProfile ? (
+                <>
+                  You&apos;re using the default <b>@{u.username}</b> profile so you can explore right away. Everything — progress, Vault, notes, streaks, and coins — is stored <b>locally on your phone/device</b>, not on a server. Sign out to create a new profile with your own name and login saved locally.
+                </>
+              ) : (
+                <>
+                  Your progress, Vault, notes, streaks, and coins are stored <b>locally on your phone/device</b> under your name — not on a server. Sign out anytime to switch or create another profile.
+                </>
+              )}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={async () => {
+            await logout();
+            toast('Signed out — create or select your local profile.', 'info');
+            nav('/login');
+          }}
+          className={cx(
+            'shrink-0 whitespace-nowrap !py-2 !text-xs',
+            isStarterProfile ? 'btn-primary' : 'btn-ghost',
+          )}
+        >
+          <LogOut className="h-3.5 w-3.5" />
+          {isStarterProfile ? 'Sign out & create profile' : 'Sign out / switch'}
+        </button>
+      </motion.div>
+
       {/* Compact Hero Card */}
       <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} className="card relative overflow-hidden p-4 sm:p-5">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
