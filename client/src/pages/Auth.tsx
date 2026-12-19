@@ -9,7 +9,7 @@ import { useToast } from '../contexts/ToastContext';
 import { api, type LocalAccountSummary } from '../lib/api';
 import { cx } from '../lib/format';
 
-const USERNAME = /^[a-zA-Z0-9_.-]{3,24}$/;
+const USERNAME = /^[a-zA-Z0-9_.@+-]{3,64}$/;
 
 export function AuthPage() {
   const [sp, setSp] = useSearchParams();
@@ -39,7 +39,7 @@ export function AuthPage() {
   };
 
   const validate = () => {
-    if (!USERNAME.test(username.trim())) return 'Username must be 3-24 characters: letters, numbers, _ . -';
+    if (!USERNAME.test(username.trim())) return 'Username or email must be 3-64 characters: letters, numbers, _ . @ + -';
     if (mode === 'register' && password.length > 0 && password.length < 4) return 'PIN/password must be at least 4 characters (or leave empty)';
     if (password.length > 128) return 'Password is too long';
     return null;
@@ -226,8 +226,8 @@ export function AuthPage() {
 
           <form onSubmit={submit} className="space-y-4" noValidate>
             <label className="block">
-              <span className="label mb-1.5 block">Username</span>
-              <input className="input" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" maxLength={24} />
+              <span className="label mb-1.5 block">Username or email</span>
+              <input className="input" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" maxLength={64} />
             </label>
             <AnimatePresence initial={false}>
               {mode === 'register' && (

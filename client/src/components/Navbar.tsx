@@ -233,7 +233,7 @@ export function Navbar({ compact = false }: { compact?: boolean }) {
             </>
           ) : (
             <Link to="/login" className="btn-ghost !px-2.5 !py-1.5 !text-xs sm:!py-2">
-              <LogIn className="h-4 w-4" /> <span className="hidden sm:inline">Accounts</span>
+              <LogIn className="h-4 w-4" /> <span className="hidden sm:inline">Sign in</span>
             </Link>
           )}
 

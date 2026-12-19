@@ -59,7 +59,7 @@ type ProfilePanel = 'stats' | 'saved' | 'achievements' | 'matches' | 'settings';
 type ChartView = 'radar' | 'activity' | 'types';
 
 export function ProfilePage() {
-  const { user, loading: authLoading, setUser, continueInstant, logout, deleteAccount, importBackup } = useAuth();
+  const { user, loading: authLoading, setUser, logout, deleteAccount, importBackup } = useAuth();
   const { meta } = useLive();
   const { toast } = useToast();
   const nav = useNavigate();
@@ -108,14 +108,14 @@ export function ProfilePage() {
 
   if (!authLoading && !user)
     return (
-      <EmptyState icon={<UserRound className="h-6 w-6" />} title="Select a local study profile">
-        NewsQuest stores all progress locally on this device with no online account required. Continue immediately or switch local profiles.
+      <EmptyState icon={<UserRound className="h-6 w-6" />} title="Sign in to view your profile">
+        Sign in with your account or create a new profile stored locally on this device to save progress, streaks, XP, and your Vault.
         <div className="mt-6 flex flex-wrap justify-center gap-3">
-          <button type="button" onClick={() => void continueInstant()} className="btn-primary">
-            Continue immediately
-          </button>
-          <Link to="/login" className="btn-ghost">
-            <LogIn className="h-4 w-4" /> Switch / Restore
+          <Link to="/login" className="btn-primary">
+            <LogIn className="h-4 w-4" /> Sign in
+          </Link>
+          <Link to="/login?mode=register" className="btn-ghost">
+            Create account
           </Link>
         </div>
       </EmptyState>
@@ -130,7 +130,6 @@ export function ProfilePage() {
     );
 
   const u = p.user;
-  const isStarterProfile = /^reader(_|$)/i.test(u.username);
   const accuracy = u.stats.answered ? u.stats.correct / u.stats.answered : 0;
   const unlocked = p.achievements.filter((a) => a.unlockedAt).length;
 
@@ -186,10 +185,7 @@ export function ProfilePage() {
       <motion.div
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
-        className={cx(
-          'flex flex-col gap-3 rounded-2xl border-2 border-mauve p-4 shadow-hard-sm sm:flex-row sm:items-center sm:justify-between',
-          isStarterProfile ? 'bg-peach text-mauve' : 'bg-sage text-mauve',
-        )}
+        className="flex flex-col gap-3 rounded-2xl border-2 border-mauve bg-sage p-4 text-mauve shadow-hard-sm sm:flex-row sm:items-center sm:justify-between"
       >
         <div className="flex items-start gap-3">
           <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border-2 border-mauve bg-mauve text-peach">
@@ -197,20 +193,10 @@ export function ProfilePage() {
           </div>
           <div className="space-y-0.5">
             <div className="font-display text-sm font-black text-mauve sm:text-base">
-              {isStarterProfile
-                ? 'Already signed in to explore (starter local profile)'
-                : `Local profile (@${u.username}) — saved on this device`}
+              Local profile (@{u.username}) — saved on this device
             </div>
             <p className="text-xs leading-relaxed text-slate-300">
-              {isStarterProfile ? (
-                <>
-                  You&apos;re using the default <b>@{u.username}</b> profile so you can explore right away. Everything — progress, Vault, notes, streaks, and coins — is stored <b>locally on your phone/device</b>, not on a server. Sign out to create a new profile with your own name and login saved locally.
-                </>
-              ) : (
-                <>
-                  Your progress, Vault, notes, streaks, and coins are stored <b>locally on your phone/device</b> under your name — not on a server. Sign out anytime to switch or create another profile.
-                </>
-              )}
+              Your progress, Vault, notes, streaks, and coins are stored <b>locally on your phone/device</b> under your account — not on a cloud server. Sign out anytime to switch or create another profile.
             </p>
           </div>
         </div>
@@ -218,16 +204,13 @@ export function ProfilePage() {
           type="button"
           onClick={async () => {
             await logout();
-            toast('Signed out — create or select your local profile.', 'info');
+            toast('Signed out.', 'info');
             nav('/login');
           }}
-          className={cx(
-            'shrink-0 whitespace-nowrap !py-2 !text-xs',
-            isStarterProfile ? 'btn-primary' : 'btn-ghost',
-          )}
+          className="btn-ghost shrink-0 whitespace-nowrap !py-2 !text-xs"
         >
           <LogOut className="h-3.5 w-3.5" />
-          {isStarterProfile ? 'Sign out & create profile' : 'Sign out / switch'}
+          Sign out
         </button>
       </motion.div>
 

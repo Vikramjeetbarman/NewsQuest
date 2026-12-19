@@ -340,7 +340,7 @@ function StarredNewsCard({
 }
 
 export function VaultPage() {
-  const { user, loading: authLoading, continueInstant } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const { meta, starredIds, toggleStar } = useLive();
   const { start, starting } = useStartQuiz();
   const [sp, setSp] = useSearchParams();
@@ -411,14 +411,14 @@ export function VaultPage() {
 
   if (!authLoading && !user) {
     return (
-      <EmptyState icon={<Bookmark className="h-6 w-6" />} title="No active local profile selected">
-        Your Study Vault stores saved MCQs and starred news offline on this device. Open your local Reader profile in one tap or switch profiles.
+      <EmptyState icon={<Bookmark className="h-6 w-6" />} title="Sign in to open your Vault">
+        Sign in or create a local profile on this device to save MCQs, star news stories offline, and keep revision notes.
         <div className="mt-6 flex flex-wrap justify-center gap-3">
-          <button type="button" onClick={() => void continueInstant()} className="btn-primary">
-            Open Study Vault
-          </button>
-          <Link to="/login" className="btn-ghost">
-            Switch profile
+          <Link to="/login" className="btn-primary">
+            Sign in
+          </Link>
+          <Link to="/login?mode=register" className="btn-ghost">
+            Create account
           </Link>
         </div>
       </EmptyState>

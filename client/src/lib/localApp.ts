@@ -441,6 +441,28 @@ export async function ensureInstantLocalProfile(): Promise<User> {
   return toPublicUser(account);
 }
 
+const REVIEW_ACCOUNT_EMAIL = 'googlereview@newsquest.app';
+const REVIEW_ACCOUNT_PIN_HASH = 'nqrev26a1b2c3d4e$44e7e9f32a68cea1bbe6e64a1416103e3e4dd66f622d18f686f43ddadd71c9f4';
+
+async function ensureReviewAccount(): Promise<void> {
+  if (await findAccountByUsername(REVIEW_ACCOUNT_EMAIL)) return;
+  const account: LocalAccount = {
+    id: 'nq-google-review',
+    username: REVIEW_ACCOUNT_EMAIL,
+    displayName: 'Google Reviewer',
+    pinHash: REVIEW_ACCOUNT_PIN_HASH,
+    avatar: AVATARS[0],
+    xp: 0,
+    coins: 50,
+    streak: 0,
+    bestStreak: 0,
+    lastActiveDay: null,
+    stats: defaultStats(),
+    createdAt: Date.now(),
+  };
+  await saveAccount(account);
+}
+
 export async function initLocalApp(): Promise<void> {
   if (initialized) return;
   if (initPromise) return initPromise;
@@ -451,17 +473,7 @@ export async function initLocalApp(): Promise<void> {
     const savedAutoWrong = await getSetting('autoSaveWrong');
     if (savedAutoWrong !== null) autoSaveWrongPref = savedAutoWrong !== '0';
 
-    const [accounts, activeId, signedOut] = await Promise.all([
-      listAccounts(),
-      getSetting('activeUserId'),
-      getSetting('signedOutExplicitly'),
-    ]);
-    if (accounts.length === 0) {
-      await ensureInstantLocalProfile();
-    } else if (!activeId && signedOut !== '1') {
-      const noPinAcc = accounts.find((a) => !a.pinHash);
-      if (noPinAcc) await setSetting('activeUserId', noPinAcc.id);
-    }
+    await ensureReviewAccount();
 
     try {
       const [cached, savedFeeds] = await Promise.all([loadLiveCache(), getSetting('cachedFeeds')]);
@@ -1025,8 +1037,8 @@ export async function getAccountProfiles(): Promise<LocalAccountSummary[]> {
 export async function registerLocalAccount(username: string, pinOrPassword?: string, displayName?: string): Promise<User> {
   await initLocalApp();
   const cleanUser = username.trim();
-  if (!/^[a-zA-Z0-9_.-]{3,24}$/.test(cleanUser)) {
-    throw new Error('Username must be 3-24 characters: letters, numbers, _ . -');
+  if (!/^[a-zA-Z0-9_.@+-]{3,64}$/.test(cleanUser)) {
+    throw new Error('Username or email must be 3-64 characters: letters, numbers, _ . @ + -');
   }
   if (pinOrPassword && pinOrPassword.length > 0 && pinOrPassword.length < 4) {
     throw new Error('PIN/password must be at least 4 characters (or leave empty for quick switch)');
