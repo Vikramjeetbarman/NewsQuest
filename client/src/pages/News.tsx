@@ -1,10 +1,11 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   BookText,
+  ChevronDown,
   Clock,
   Download,
   FileBarChart,
-  Hash,
+  Flame,
   Layers,
   ListChecks,
   Search,
@@ -22,7 +23,6 @@ import { DateCalendarPicker } from '../components/DateCalendarPicker';
 import { LanguageSwitch } from '../components/LanguageSwitch';
 import { StarStoryButton } from '../components/StarStoryButton';
 import { SwipeStoryDeck } from '../components/SwipeStoryDeck';
-import { WordCloud } from '../components/charts';
 import { EmptyState, NON_GOV_DISCLAIMER, Skeleton, Spinner } from '../components/ui';
 import { useLive } from '../contexts/LiveContext';
 import { useToast } from '../contexts/ToastContext';
@@ -32,7 +32,7 @@ import { cx, timeAgo } from '../lib/format';
 import { exportBinaryFile, shareStudyText } from '../lib/native';
 import { SECTION_ORDER, SECTION_STYLE } from '../lib/sections';
 import { isSpeechSupported, speakLines, stopSpeaking } from '../lib/speech';
-import type { ArticleCard as Card, Digest, SectionKey } from '../lib/types';
+import type { ArticleCard as Card, Digest, SectionKey, Trending } from '../lib/types';
 import { useStartQuiz } from '../lib/useStartQuiz';
 
 const RATES = [1, 1.25, 1.5] as const;
@@ -72,6 +72,7 @@ function BriefSection({
   const [speaking, setSpeaking] = useState(false);
   const [rateIdx, setRateIdx] = useState(0);
   const [exporting, setExporting] = useState(false);
+  const [open, setOpen] = useState(false);
 
   useEffect(() => {
     return () => {
@@ -121,11 +122,19 @@ function BriefSection({
   };
 
   return (
-    <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="card relative overflow-hidden p-5 sm:p-6">
-      <div className="relative mb-4 flex flex-wrap items-center gap-2.5">
-        <ListChecks className="h-5 w-5 text-violet-300" />
-        <h2 className="font-display text-xl font-bold text-white">The 60-second brief</h2>
-        <span className="chip">{digest.articleCount} {digest.articleCount === 1 ? 'story' : 'stories'} analysed</span>
+    <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="card relative overflow-hidden p-4 sm:p-5">
+      <div className="relative flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          className="flex items-center gap-2 text-left"
+          aria-expanded={open}
+        >
+          <ListChecks className="h-5 w-5 text-violet-300" />
+          <h2 className="font-display text-lg font-bold text-white sm:text-xl">The 60-second brief</h2>
+          <span className="chip">{digest.articleCount} {digest.articleCount === 1 ? 'story' : 'stories'}</span>
+          <ChevronDown className={cx('h-4 w-4 text-slate-400 transition-transform', open && 'rotate-180')} />
+        </button>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {speechOk && (
             <>
@@ -186,123 +195,204 @@ function BriefSection({
           </button>
         </div>
       </div>
-      <ol className="relative space-y-3">
-        {digest.brief.map((b, i) => (
-          <motion.li
-            key={b.articleId}
-            initial={{ opacity: 0, x: -14 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: 0.1 + i * 0.08 }}
-            className="flex gap-3"
+
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            className="overflow-hidden"
           >
-            <span className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center border-2 border-mauve bg-mauve font-display text-xs font-black text-peach">
-              {i + 1}
-            </span>
-            <Link to={`/article/${b.articleId}`} className="flex-1 font-medium text-slate-200 decoration-bronze decoration-2 underline-offset-4 transition hover:text-white hover:underline">
-              {b.text}
-            </Link>
-            <StarStoryButton articleId={b.articleId} variant="icon" />
-          </motion.li>
-        ))}
-      </ol>
-      <p className="mt-4 border-t border-mauve/20 pt-3 text-[11px] text-slate-400">
-        {NON_GOV_DISCLAIMER} Sources:{' '}
-        <a href="https://pib.gov.in" target="_blank" rel="noopener noreferrer" className="font-mono underline hover:text-white">
-          https://pib.gov.in
-        </a>
-        ,{' '}
-        <a href="https://www.thehindu.com" target="_blank" rel="noopener noreferrer" className="font-mono underline hover:text-white">
-          https://www.thehindu.com
-        </a>
-        ,{' '}
-        <a href="https://timesofindia.indiatimes.com" target="_blank" rel="noopener noreferrer" className="font-mono underline hover:text-white">
-          https://timesofindia.indiatimes.com
-        </a>
-        .
-      </p>
+            <ol className="relative mt-4 space-y-3 border-t border-mauve/20 pt-4">
+              {digest.brief.map((b, i) => (
+                <li key={b.articleId} className="flex gap-3">
+                  <span className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center border-2 border-mauve bg-mauve font-display text-xs font-black text-peach">
+                    {i + 1}
+                  </span>
+                  <Link to={`/article/${b.articleId}`} className="flex-1 font-medium text-slate-200 decoration-bronze decoration-2 underline-offset-4 transition hover:text-white hover:underline">
+                    {b.text}
+                  </Link>
+                  <StarStoryButton articleId={b.articleId} variant="icon" />
+                </li>
+              ))}
+            </ol>
+            <p className="mt-4 border-t border-mauve/20 pt-3 text-[11px] text-slate-400">
+              {NON_GOV_DISCLAIMER} Sources:{' '}
+              <a href="https://pib.gov.in" target="_blank" rel="noopener noreferrer" className="font-mono underline hover:text-white">
+                https://pib.gov.in
+              </a>
+              ,{' '}
+              <a href="https://www.thehindu.com" target="_blank" rel="noopener noreferrer" className="font-mono underline hover:text-white">
+                https://www.thehindu.com
+              </a>
+              ,{' '}
+              <a href="https://timesofindia.indiatimes.com" target="_blank" rel="noopener noreferrer" className="font-mono underline hover:text-white">
+                https://timesofindia.indiatimes.com
+              </a>
+              .
+            </p>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 }
 
-function DigestRest({ digest }: { digest: Digest }) {
-  if (!digest.articleCount) return null;
+function CollapsibleInsights({
+  digest,
+  trending,
+  sectionLabels,
+  showHot,
+}: {
+  digest: Digest | null;
+  trending: Trending | null;
+  sectionLabels: Map<SectionKey, string>;
+  showHot: boolean;
+}) {
+  const [openPanel, setOpenPanel] = useState<'hot' | 'storylines' | 'numbers' | null>(null);
+  const hotStories = showHot ? (trending?.stories ?? []).slice(0, 6) : [];
+  const storylines = digest?.articleCount ? digest.storylines : [];
+  const numbers = digest?.articleCount ? digest.lens.numbers : [];
+
+  if (!hotStories.length && !storylines.length && !numbers.length) return null;
+
+  const tabs: { id: 'hot' | 'storylines' | 'numbers'; label: string; count: number; icon: typeof Flame }[] = [];
+  if (hotStories.length) tabs.push({ id: 'hot', label: 'Hot storylines', count: hotStories.length, icon: Flame });
+  if (storylines.length) tabs.push({ id: 'storylines', label: 'Topic-wise storylines', count: storylines.length, icon: Waypoints });
+  if (numbers.length) tabs.push({ id: 'numbers', label: 'Key numbers', count: numbers.length, icon: FileBarChart });
 
   return (
-    <div className="space-y-6">
-      <div className="grid gap-5 lg:grid-cols-3">
-        <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="card p-6 lg:col-span-2">
-          <div className="mb-5 flex items-center gap-2">
-            <Waypoints className="h-5 w-5 text-sky-300" />
-            <h2 className="font-display text-xl font-bold text-white">Topic-wise storylines</h2>
-          </div>
-          <div className="relative space-y-5 before:absolute before:bottom-2 before:left-[11px] before:top-2 before:w-[2px] before:bg-mauve">
-            {digest.storylines.map((s, i) => (
-              <motion.div
-                key={s.label + i}
-                initial={{ opacity: 0, y: 12 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ delay: i * 0.06 }}
-                className="relative pl-9"
-              >
-                <span className="absolute left-0 top-1 grid h-6 w-6 place-items-center rounded-full border-2 border-mauve bg-bronze">
-                  <span className="h-2 w-2 rounded-full bg-mauve" />
-                </span>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="font-display text-lg font-bold text-white">{s.label}</h3>
-                  {s.size > 1 && <span className="chip !py-0.5">{s.size} stories</span>}
-                  <span className="text-xs text-slate-500">{timeAgo(s.latest)}</span>
-                </div>
-                <p className="mt-1 text-sm text-slate-400">{s.summary}</p>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {s.articles.map((a) => (
-                    <Link key={a.id} to={`/article/${a.id}`} className="rounded-lg border-2 border-mauve/30 bg-ink-900 px-2.5 py-1 text-xs font-medium text-slate-300 transition hover:border-mauve hover:bg-mauve hover:text-peach">
-                      {a.title.length > 70 ? `${a.title.slice(0, 70)}...` : a.title}
-                    </Link>
-                  ))}
-                </div>
-              </motion.div>
-            ))}
-          </div>
-        </motion.div>
-
-        <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }} className="card p-6">
-          <div className="mb-4 flex items-center gap-2">
-            <FileBarChart className="h-5 w-5 text-amber-300" />
-            <h2 className="font-display text-xl font-bold text-white">Key numbers</h2>
-          </div>
-          {digest.lens.numbers.length ? (
-            <div className="space-y-3">
-              {digest.lens.numbers.map((n, i) => (
-                <motion.div
-                  key={i}
-                  initial={{ opacity: 0, scale: 0.95 }}
-                  whileInView={{ opacity: 1, scale: 1 }}
-                  viewport={{ once: true }}
-                  transition={{ delay: i * 0.05 }}
-                >
-                  <Link to={`/article/${n.articleId}`} className="card-hover block rounded-xl border-2 border-mauve bg-peach p-3 shadow-hard-sm">
-                    <div className="font-display text-2xl font-black text-white">{n.value}</div>
-                    <div className="mt-0.5 line-clamp-2 text-xs font-medium text-slate-300">{n.context}</div>
-                  </Link>
-                </motion.div>
-              ))}
-            </div>
-          ) : (
-            <p className="text-sm text-slate-500">No standout figures in this batch.</p>
-          )}
-        </motion.div>
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-2">
+        {tabs.map((t) => {
+          const active = openPanel === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setOpenPanel(active ? null : t.id)}
+              aria-expanded={active}
+              className={cx(
+                'flex items-center gap-2 rounded-xl border-2 px-3.5 py-2 text-xs font-bold transition',
+                active
+                  ? 'border-mauve bg-mauve text-peach shadow-hard-sm'
+                  : 'border-mauve/40 bg-ink-900 text-slate-200 hover:border-mauve hover:text-white',
+              )}
+            >
+              <t.icon className="h-4 w-4 text-bronze" />
+              <span>{t.label}</span>
+              <span className={cx('rounded px-1.5 py-0.5 font-mono text-[10px]', active ? 'bg-peach/20 text-peach' : 'bg-bronze/25 text-slate-300')}>
+                {t.count}
+              </span>
+              <ChevronDown className={cx('h-3.5 w-3.5 transition-transform', active && 'rotate-180')} />
+            </button>
+          );
+        })}
       </div>
 
-      {digest.themes.length > 0 && (
-        <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="card p-6">
-          <div className="mb-4 flex items-center gap-2">
-            <Hash className="h-5 w-5 text-fuchsia-300" />
-            <h2 className="font-display text-xl font-bold text-white">Key themes</h2>
-          </div>
-          <WordCloud words={digest.themes.map((t) => ({ term: t.term, weight: t.count * 2 + t.weight }))} linkTo={(t) => `/news?q=${encodeURIComponent(t)}`} />
-        </motion.div>
-      )}
+      <AnimatePresence initial={false}>
+        {openPanel === 'hot' && hotStories.length > 0 && (
+          <motion.div
+            key="hot"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            className="overflow-hidden"
+          >
+            <div className="card p-5">
+              <div className="mb-3 flex items-center gap-2">
+                <Flame className="h-5 w-5 text-orange-300" />
+                <h2 className="font-display text-lg font-bold text-white">Hot storylines</h2>
+              </div>
+              <ol className="grid gap-2 md:grid-cols-2">
+                {hotStories.map((s, i) => (
+                  <li key={s.id}>
+                    <Link
+                      to={`/article/${s.id}`}
+                      className="group flex items-start gap-3 rounded-xl border-2 border-transparent p-2.5 transition hover:border-mauve hover:bg-ink-900"
+                    >
+                      <span className="font-display text-xl font-black text-slate-600 transition group-hover:text-mauve">
+                        {String(i + 1).padStart(2, '0')}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="font-semibold text-slate-100 group-hover:text-white">{s.title}</div>
+                        <div className="mt-0.5 text-xs text-slate-500">
+                          {sectionLabels.get(s.section)} · {timeAgo(s.publishedAt)} · {s.questionCount} questions
+                        </div>
+                      </div>
+                    </Link>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </motion.div>
+        )}
+
+        {openPanel === 'storylines' && storylines.length > 0 && (
+          <motion.div
+            key="storylines"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            className="overflow-hidden"
+          >
+            <div className="card p-5">
+              <div className="mb-4 flex items-center gap-2">
+                <Waypoints className="h-5 w-5 text-sky-300" />
+                <h2 className="font-display text-lg font-bold text-white">Topic-wise storylines</h2>
+              </div>
+              <div className="relative space-y-5 before:absolute before:bottom-2 before:left-[11px] before:top-2 before:w-[2px] before:bg-mauve">
+                {storylines.map((s, i) => (
+                  <div key={s.label + i} className="relative pl-9">
+                    <span className="absolute left-0 top-1 grid h-6 w-6 place-items-center rounded-full border-2 border-mauve bg-bronze">
+                      <span className="h-2 w-2 rounded-full bg-mauve" />
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="font-display text-base font-bold text-white">{s.label}</h3>
+                      {s.size > 1 && <span className="chip !py-0.5">{s.size} stories</span>}
+                      <span className="text-xs text-slate-500">{timeAgo(s.latest)}</span>
+                    </div>
+                    <p className="mt-1 text-sm text-slate-400">{s.summary}</p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {s.articles.map((a) => (
+                        <Link key={a.id} to={`/article/${a.id}`} className="rounded-lg border-2 border-mauve/30 bg-ink-900 px-2.5 py-1 text-xs font-medium text-slate-300 transition hover:border-mauve hover:bg-mauve hover:text-peach">
+                          {a.title.length > 70 ? `${a.title.slice(0, 70)}...` : a.title}
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </motion.div>
+        )}
+
+        {openPanel === 'numbers' && numbers.length > 0 && (
+          <motion.div
+            key="numbers"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            className="overflow-hidden"
+          >
+            <div className="card p-5">
+              <div className="mb-4 flex items-center gap-2">
+                <FileBarChart className="h-5 w-5 text-amber-300" />
+                <h2 className="font-display text-lg font-bold text-white">Key numbers</h2>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {numbers.map((n, i) => (
+                  <Link key={i} to={`/article/${n.articleId}`} className="card-hover block rounded-xl border-2 border-mauve bg-peach p-3 shadow-hard-sm">
+                    <div className="font-display text-xl font-black text-white">{n.value}</div>
+                    <div className="mt-0.5 line-clamp-2 text-xs font-medium text-slate-300">{n.context}</div>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -318,6 +408,7 @@ export function NewsPage() {
   const [search, setSearch] = useState(q);
   const [availableDates, setAvailableDates] = useState<{ day: string; count: number }[]>([]);
   const [digest, setDigest] = useState<Digest | null>(null);
+  const [trending, setTrending] = useState<Trending | null>(null);
   const [items, setItems] = useState<Card[] | null>(null);
   const [total, setTotal] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -330,6 +421,17 @@ export function NewsPage() {
   useEffect(() => {
     void api.newsDates(section ?? undefined).then(setAvailableDates).catch(() => {});
   }, [section, newsVersion]);
+
+  useEffect(() => {
+    const ac = new AbortController();
+    api
+      .trending({ signal: ac.signal })
+      .then(setTrending)
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+      });
+    return () => ac.abort();
+  }, [newsVersion]);
 
   useEffect(() => {
     const ac = new AbortController();
@@ -423,6 +525,10 @@ export function NewsPage() {
   }, [items, loadingMore, total, section, q, selectedDay]);
 
   const info = useMemo(() => meta?.sections.find((s) => s.key === section), [meta, section]);
+  const sectionLabels = useMemo(
+    () => new Map((meta?.sections ?? []).map((s) => [s.key, s.label])),
+    [meta],
+  );
   const style = section ? SECTION_STYLE[section] : null;
   const Icon = style?.icon;
 
@@ -544,8 +650,17 @@ export function NewsPage() {
             />
           ) : null
         ) : (
-          <Skeleton className="h-60 w-full" />
+          <Skeleton className="h-14 w-full" />
         )
+      )}
+
+      {!q && items && items.length > 0 && (trending || digest) && (
+        <CollapsibleInsights
+          digest={digest}
+          trending={trending}
+          sectionLabels={sectionLabels}
+          showHot={!selectedDay}
+        />
       )}
 
       <section>
@@ -615,8 +730,6 @@ export function NewsPage() {
           </EmptyState>
         )}
       </section>
-
-      {!q && digest && items && items.length > 0 && <DigestRest digest={digest} />}
     </div>
   );
 }

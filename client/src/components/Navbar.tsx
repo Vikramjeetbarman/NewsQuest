@@ -258,7 +258,7 @@ export function Navbar({ compact = false }: { compact?: boolean }) {
               {[
                 { to: '/sources', label: 'News sources', icon: Radio },
                 { to: '/privacy', label: 'Privacy Policy', icon: ShieldCheck },
-                { to: '/login', label: user ? 'Switch local account' : 'Sign in / Create account', icon: LogIn },
+                ...(!user ? [{ to: '/login', label: 'Sign in / Create account', icon: LogIn }] : []),
               ].map((l) => (
                 <NavLink
                   key={l.to}

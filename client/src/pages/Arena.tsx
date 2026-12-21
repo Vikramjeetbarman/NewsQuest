@@ -10,27 +10,19 @@ import {
   CalendarDays,
   CheckCircle2,
   ChevronDown,
-  Coins,
   Compass,
   Crosshair,
-  Divide,
   FileBarChart,
   FileCheck2,
   Gavel,
-  Heart,
-  Infinity as InfinityIcon,
   Layers,
   MapPin,
   Newspaper,
   Play,
-  SkipForward,
   SlidersHorizontal,
   Sparkles,
   Swords,
-  Timer,
-  TimerReset,
   Users,
-  Zap,
   type LucideIcon,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -47,8 +39,6 @@ import { useStartQuiz } from '../lib/useStartQuiz';
 
 const MODE_UI: Partial<Record<ModeKey, { icon: LucideIcon; tile: string; perks: string[] }>> = {
   classic: { icon: Crosshair, tile: 'bg-bronze text-mauve', perks: ['30s / question', 'Custom filters'] },
-  blitz: { icon: Zap, tile: 'bg-peach text-mauve', perks: ['90s sprint', 'Speed bonus XP'] },
-  survival: { icon: Heart, tile: 'bg-wood text-peach', perks: ['3 lives', '1.2x XP'] },
   mock: { icon: FileCheck2, tile: 'bg-mauve text-peach', perks: ['Negative marks', 'Skip without loss'] },
 };
 
@@ -156,7 +146,7 @@ export function ArenaPage() {
   const { start, starting } = useStartQuiz();
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [digest, setDigest] = useState<Digest | null>(null);
-  const [mode, setMode] = useState<'classic' | 'blitz' | 'survival' | 'mock'>('classic');
+  const [mode, setMode] = useState<'classic' | 'mock'>('classic');
   const [examPreset, setExamPreset] = useState<ExamPreset>('upsc');
   const [autoSaveWrong, setAutoSaveWrong] = useState(() => api.autoSaveWrong());
   const [sections, setSections] = useState<SectionKey[]>(() => {
@@ -169,8 +159,8 @@ export function ArenaPage() {
 
   // Compact collapsible drawers to eliminate excessive vertical scrolling
   const [activeTool, setActiveTool] = useState<'numbers' | 'beats' | 'lens' | null>(null);
+  const [showSections, setShowSections] = useState(() => Boolean(sp.get('section')));
   const [showFilters, setShowFilters] = useState(false);
-  const [showGuide, setShowGuide] = useState(false);
 
   const countdown = useCountdown();
   const highlightDaily = sp.get('mode') === 'daily';
@@ -457,8 +447,8 @@ export function ArenaPage() {
           </Link>
         </div>
 
-        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-          {(Object.keys(MODE_UI) as ('classic' | 'blitz' | 'survival' | 'mock')[]).map((k) => {
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          {(['classic', 'mock'] as const).map((k) => {
             const ui = MODE_UI[k]!;
             const info = catalog?.modes[k];
             const active = mode === k;
@@ -533,21 +523,42 @@ export function ArenaPage() {
             </div>
           )}
 
-          <div>
-            <div className="label mb-1.5">Sections {sections.length ? `(${sections.length})` : '(all)'}</div>
-            <div className="flex flex-wrap gap-1.5">
-              {SECTION_ORDER.map((k) => (
-                <Toggle
-                  key={k}
-                  active={sections.includes(k)}
-                  onClick={() => toggle(sections, k, setSections)}
-                  color={SECTION_STYLE[k].color}
-                  count={countForSection(k)}
+          <div className="space-y-3">
+            <button
+              type="button"
+              onClick={() => setShowSections((v) => !v)}
+              aria-expanded={showSections}
+              className="flex items-center gap-2 text-xs font-bold text-slate-300 hover:text-white"
+            >
+              <Layers className="h-3.5 w-3.5 text-bronze" />
+              <span>Sections {sections.length ? `(${sections.length} selected)` : '(all)'}</span>
+              <ChevronDown className={cx('h-3.5 w-3.5 transition-transform', showSections && 'rotate-180')} />
+            </button>
+
+            <AnimatePresence initial={false}>
+              {showSections && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  className="overflow-hidden"
                 >
-                  {sectionLabel(k)}
-                </Toggle>
-              ))}
-            </div>
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {SECTION_ORDER.map((k) => (
+                      <Toggle
+                        key={k}
+                        active={sections.includes(k)}
+                        onClick={() => toggle(sections, k, setSections)}
+                        color={SECTION_STYLE[k].color}
+                        count={countForSection(k)}
+                      >
+                        {sectionLabel(k)}
+                      </Toggle>
+                    ))}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-mauve/20 pt-3">
@@ -675,73 +686,10 @@ export function ArenaPage() {
             {starting ? <Spinner className="h-5 w-5" /> : <Swords className="h-5 w-5" />}{' '}
             {matchingPool === 0
               ? 'No matching questions'
-              : `Start ${catalog?.modes[mode]?.label ?? mode}${mode === 'classic' || mode === 'mock' ? ` (${Math.min(count, matchingPool)})` : ''}`}
+              : `Start ${catalog?.modes[mode]?.label ?? mode} (${Math.min(count, matchingPool)})`}
           </button>
         </div>
       </motion.div>
-
-      {/* Collapsible Power-ups & Scoring reference */}
-      <div className="card p-4">
-        <button
-          type="button"
-          onClick={() => setShowGuide((v) => !v)}
-          className="flex w-full items-center justify-between text-left"
-        >
-          <span className="flex items-center gap-2 font-display text-base font-bold text-white">
-            <Coins className="h-4 w-4 text-amber-300" /> Power-ups &amp; Scoring Guide
-          </span>
-          <ChevronDown className={cx('h-4 w-4 text-slate-400 transition-transform', showGuide && 'rotate-180')} />
-        </button>
-
-        <AnimatePresence initial={false}>
-          {showGuide && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
-              className="overflow-hidden"
-            >
-              <div className="mt-4 grid gap-4 border-t border-mauve/20 pt-4 md:grid-cols-2">
-                <div className="space-y-2">
-                  <div className="label">Power-ups</div>
-                  {[
-                    { icon: Divide, k: 'fifty' as const, text: 'Remove two wrong options' },
-                    { icon: TimerReset, k: 'time' as const, text: 'Add 15 seconds to the clock' },
-                    { icon: SkipForward, k: 'skip' as const, text: 'Skip without losing a life or combo' },
-                  ].map((p) => (
-                    <div key={p.k} className="flex items-center gap-3 rounded-xl border-2 border-mauve bg-ink-900 p-2.5">
-                      <p.icon className="h-4 w-4 text-violet-300" />
-                      <div className="flex-1">
-                        <div className="text-xs font-semibold text-white">{catalog?.powerups[p.k].label ?? p.k}</div>
-                        <div className="text-[11px] text-slate-500">{p.text}</div>
-                      </div>
-                      <span className="flex items-center gap-1 text-xs font-semibold text-amber-300">
-                        <Coins className="h-3.5 w-3.5" /> {catalog?.powerups[p.k].cost ?? '8'}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-                <div>
-                  <div className="label mb-2 flex items-center gap-1.5">
-                    <Timer className="h-3.5 w-3.5 text-sky-300" /> Scoring
-                  </div>
-                  <ul className="space-y-1.5 text-xs text-slate-400">
-                    <li>
-                      Base XP: <b className="text-emerald-300">10</b> easy · <b className="text-sky-300">15</b> medium · <b className="text-amber-300">25</b> hard · <b className="text-rose-300">40</b> expert
-                    </li>
-                    <li>Combo multiplier: +10% per streak answer (up to 2x)</li>
-                    <li>Speed bonus: +5 XP under 5s, +2 XP under 10s</li>
-                    <li>Coins: 2 per correct answer, +5 per quiz, +10 for a perfect run</li>
-                    <li className="flex items-center gap-1">
-                      <InfinityIcon className="h-3.5 w-3.5" /> Fresh questions arrive with every news cycle
-                    </li>
-                  </ul>
-                </div>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
     </div>
   );
 }

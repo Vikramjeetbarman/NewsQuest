@@ -12,6 +12,7 @@ import {
   Flame,
   Gamepad2,
   LogIn,
+  LogOut,
   Pencil,
   Radio,
   Settings,
@@ -21,7 +22,6 @@ import {
   TrendingUp,
   Upload,
   UserRound,
-  Users,
   Zap,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
@@ -44,7 +44,7 @@ import { useLive } from '../contexts/LiveContext';
 import { useToast } from '../contexts/ToastContext';
 import { api } from '../lib/api';
 import { cx, fmtDuration, pct, timeAgo } from '../lib/format';
-import { applyStudyReminder, getStudyReminder, type StudyReminderConfig } from '../lib/reminders';
+import { applyStudyReminder, DEFAULT_REMINDER, getStudyReminder, reminderSlotHours, type StudyReminderConfig } from '../lib/reminders';
 import {
   DIFFICULTY_STYLE,
   PALETTE,
@@ -58,7 +58,7 @@ type ProfilePanel = 'stats' | 'saved' | 'achievements' | 'matches' | 'settings';
 type ChartView = 'radar' | 'activity' | 'types';
 
 export function ProfilePage() {
-  const { user, loading: authLoading, setUser, deleteAccount, importBackup } = useAuth();
+  const { user, loading: authLoading, setUser, logout, deleteAccount, importBackup } = useAuth();
   const { meta } = useLive();
   const { toast } = useToast();
   const nav = useNavigate();
@@ -72,7 +72,7 @@ export function ProfilePage() {
   const [busy, setBusy] = useState(false);
   const [activePanel, setActivePanel] = useState<ProfilePanel | null>(null);
   const [chartView, setChartView] = useState<ChartView>('radar');
-  const [reminder, setReminder] = useState<StudyReminderConfig>({ enabled: false, hour: 8, minute: 0 });
+  const [reminder, setReminder] = useState<StudyReminderConfig>({ ...DEFAULT_REMINDER });
   const [autoSaveWrong, setAutoSaveWrong] = useState(() => api.autoSaveWrong());
 
   useEffect(() => {
@@ -218,7 +218,8 @@ export function ProfilePage() {
                 </h1>
               )}
               <div className="mt-0.5 text-xs text-slate-400">
-                <span className="rounded border border-mauve bg-bronze px-1.5 py-0.5 font-bold text-mauve">{u.level.title}</span> @{u.username}
+                <span className="rounded border border-mauve bg-bronze px-1.5 py-0.5 font-bold text-mauve">{u.level.title}</span>{' '}
+                {u.username.includes('@') ? u.username : `@${u.username}`}
               </div>
               <div className="mt-2.5 max-w-sm">
                 <div className="mb-1 flex justify-between text-[11px] text-slate-400">
@@ -246,13 +247,26 @@ export function ProfilePage() {
                 </div>
               ))}
             </div>
-            {!u.activeToday ? (
-              <button onClick={() => nav('/arena?mode=daily')} className="btn-cta !min-h-0 !px-3.5 !py-1.5 !text-xs">
-                <Flame className="h-3.5 w-3.5" /> Play today
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {!u.activeToday ? (
+                <button onClick={() => nav('/arena?mode=daily')} className="btn-cta !min-h-0 !px-3.5 !py-1.5 !text-xs">
+                  <Flame className="h-3.5 w-3.5" /> Play today
+                </button>
+              ) : (
+                <span className="text-[11px] font-semibold text-emerald-300">Streak done today ({u.streak}d)</span>
+              )}
+              <button
+                type="button"
+                onClick={async () => {
+                  await logout();
+                  toast('Signed out', 'info');
+                  nav('/login');
+                }}
+                className="btn-ghost !min-h-0 !px-3 !py-1.5 !text-xs"
+              >
+                <LogOut className="h-3.5 w-3.5" /> Sign out
               </button>
-            ) : (
-              <span className="text-[11px] font-semibold text-emerald-300">Streak done today ({u.streak}d)</span>
-            )}
+            </div>
           </div>
         </div>
 
@@ -524,12 +538,12 @@ export function ProfilePage() {
                 </button>
               </div>
               <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-                <span>Time:</span>
+                <span>Start:</span>
                 {[
+                  { label: '6:00 AM', hour: 6, minute: 0 },
                   { label: '7:00 AM', hour: 7, minute: 0 },
                   { label: '8:00 AM', hour: 8, minute: 0 },
-                  { label: '7:00 PM', hour: 19, minute: 0 },
-                  { label: '9:00 PM', hour: 21, minute: 0 },
+                  { label: '9:00 AM', hour: 9, minute: 0 },
                 ].map((slot) => {
                   const selectedSlot = reminder.hour === slot.hour && reminder.minute === slot.minute;
                   return (
@@ -537,7 +551,7 @@ export function ProfilePage() {
                       key={slot.label}
                       type="button"
                       onClick={async () => {
-                        const res = await applyStudyReminder({ enabled: true, hour: slot.hour, minute: slot.minute });
+                        const res = await applyStudyReminder({ ...reminder, enabled: true, hour: slot.hour, minute: slot.minute });
                         setReminder(res.config);
                         toast(res.message, res.ok ? 'success' : 'error');
                       }}
@@ -550,6 +564,30 @@ export function ProfilePage() {
                     </button>
                   );
                 })}
+                <div className="flex items-center gap-1">
+                  {[
+                    { key: 6 as const, label: 'Every 6h' },
+                    { key: 24 as const, label: 'Once daily' },
+                  ].map((freq) => (
+                    <button
+                      key={freq.key}
+                      type="button"
+                      onClick={async () => {
+                        const res = await applyStudyReminder({ ...reminder, enabled: true, intervalHours: freq.key });
+                        setReminder(res.config);
+                        toast(res.message, res.ok ? 'success' : 'error');
+                      }}
+                      className={cx(
+                        'rounded-lg border px-2.5 py-1 text-xs font-semibold transition',
+                        reminder.intervalHours === freq.key && reminder.enabled
+                          ? 'border-mauve bg-mauve text-peach'
+                          : 'border-mauve/30 text-slate-300 hover:border-mauve',
+                      )}
+                    >
+                      {freq.label}
+                    </button>
+                  ))}
+                </div>
                 <button
                   type="button"
                   onClick={async () => {
@@ -565,6 +603,12 @@ export function ProfilePage() {
                   Auto-save mistakes: {autoSaveWrong ? 'ON' : 'OFF'}
                 </button>
               </div>
+              {reminder.enabled && (
+                <p className="text-[11px] text-slate-500">
+                  {reminder.intervalHours === 6 ? 'Rotating motivational reminders at: ' : 'Daily motivational reminder at: '}
+                  {reminderSlotHours(reminder).map((h) => `${String(h).padStart(2, '0')}:${String(reminder.minute).padStart(2, '0')}`).join(' · ')}
+                </p>
+              )}
             </div>
 
             <div className="font-display text-lg font-bold text-white">Device storage, backup &amp; settings</div>
@@ -589,9 +633,17 @@ export function ProfilePage() {
               <button onClick={() => fileRef.current?.click()} disabled={busy} className="btn-ghost text-xs">
                 <Upload className="h-4 w-4" /> Import backup
               </button>
-              <Link to="/login" className="btn-ghost text-xs">
-                <Users className="h-4 w-4" /> Switch account
-              </Link>
+              <button
+                type="button"
+                onClick={async () => {
+                  await logout();
+                  toast('Signed out', 'info');
+                  nav('/login');
+                }}
+                className="btn-ghost text-xs"
+              >
+                <LogOut className="h-4 w-4" /> Sign out
+              </button>
               <Link to="/sources" className="btn-ghost text-xs">
                 <Radio className="h-4 w-4" /> News sources
               </Link>
@@ -638,7 +690,7 @@ export function ProfilePage() {
       </Modal>
 
       <Modal open={confirmDelete} onClose={() => setConfirmDelete(false)}>
-        <h2 className="font-display text-xl font-bold text-white">Delete @{u.username}?</h2>
+        <h2 className="font-display text-xl font-bold text-white">Delete {u.username.includes('@') ? u.username : `@${u.username}`}?</h2>
         <p className="mt-2 text-sm text-slate-400">
           This permanently removes this local profile, its solved-question history, and its Vault from this device. Export a backup first if you might want it later.
         </p>

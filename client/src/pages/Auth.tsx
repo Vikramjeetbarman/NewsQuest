@@ -103,7 +103,7 @@ export function AuthPage() {
           <div className="card p-6 text-center">
             <div className="text-5xl">{user.avatar}</div>
             <h2 className="mt-2 font-display text-xl font-bold text-white">Active: {user.displayName}</h2>
-            <p className="text-xs text-slate-400">@{user.username} · Level {user.level.level}</p>
+            <p className="text-xs text-slate-400">{user.username.includes('@') ? user.username : `@${user.username}`} · Level {user.level.level}</p>
             <div className="mt-4 flex flex-wrap justify-center gap-2">
               <Link to="/profile" className="btn-primary !py-2 text-xs">
                 Open profile

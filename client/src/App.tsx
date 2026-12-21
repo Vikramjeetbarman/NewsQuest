@@ -4,6 +4,7 @@ import { lazy, useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { ScreenShield } from './components/ScreenShield';
+import { ensureDefaultStudyReminder } from './lib/reminders';
 import { HomePage } from './pages/Home';
 
 const ArenaPage = lazy(() => import('./pages/Arena').then((m) => ({ default: m.ArenaPage })));
@@ -23,6 +24,7 @@ export default function App() {
 
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
+    void ensureDefaultStudyReminder();
     const handle = CapApp.addListener('backButton', ({ canGoBack }) => {
       if (pathname !== '/' && (canGoBack || window.history.length > 1)) {
         nav(-1);
