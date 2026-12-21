@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { cx } from '../lib/format';
 
 interface DateItem {
@@ -12,6 +12,7 @@ interface DateCalendarPickerProps {
   availableDates: DateItem[];
   selectedDay: string | null;
   onSelectDay: (day: string | null) => void;
+  rightSlot?: ReactNode;
 }
 
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
@@ -33,7 +34,7 @@ function fmtShort(day: string) {
   return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 }
 
-export function DateCalendarPicker({ availableDates, selectedDay, onSelectDay }: DateCalendarPickerProps) {
+export function DateCalendarPicker({ availableDates, selectedDay, onSelectDay, rightSlot }: DateCalendarPickerProps) {
   const [open, setOpen] = useState(false);
   const todayStr = useMemo(
     () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(Date.now()),
@@ -83,32 +84,32 @@ export function DateCalendarPicker({ availableDates, selectedDay, onSelectDay }:
   };
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setOpen((o) => !o)}
-          className={cx('btn-ghost !py-2 text-xs', selectedDay && '!bg-mauve !text-peach')}
-        >
-          <CalendarIcon className="h-4 w-4" />
-          {selectedDay ? fmtHumanDate(selectedDay) : 'Exam calendar · Pick a date'}
-        </button>
-
-        {selectedDay && (
+    <div className="space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
-            onClick={() => {
-              onSelectDay(null);
-              setOpen(false);
-            }}
-            className="btn-subtle !px-2.5 !py-1.5 text-xs"
+            onClick={() => setOpen((o) => !o)}
+            className={cx('btn-ghost !py-1.5 !px-3 text-xs', selectedDay && '!bg-mauve !text-peach')}
           >
-            <X className="h-3.5 w-3.5" /> All dates
+            <CalendarIcon className="h-3.5 w-3.5" />
+            {selectedDay ? fmtHumanDate(selectedDay) : 'Exam calendar'}
           </button>
-        )}
 
-        <div className="flex flex-wrap gap-1.5">
-          {availableDates.slice(0, 4).map((d) => {
+          {selectedDay && (
+            <button
+              type="button"
+              onClick={() => {
+                onSelectDay(null);
+                setOpen(false);
+              }}
+              className="btn-subtle !px-2 !py-1 text-xs"
+            >
+              <X className="h-3.5 w-3.5" /> All dates
+            </button>
+          )}
+
+          {availableDates.slice(0, 3).map((d) => {
             const active = selectedDay === d.day;
             return (
               <button
@@ -116,7 +117,7 @@ export function DateCalendarPicker({ availableDates, selectedDay, onSelectDay }:
                 type="button"
                 onClick={() => onSelectDay(active ? null : d.day)}
                 className={cx(
-                  'rounded-lg border-2 px-2.5 py-1 font-condensed text-xs font-semibold uppercase tracking-wider transition',
+                  'rounded-lg border-2 px-2 py-1 font-condensed text-[11px] font-semibold uppercase tracking-wider transition',
                   active
                     ? 'border-mauve bg-bronze text-mauve shadow-hard-sm'
                     : 'border-mauve/30 bg-ink-900 text-slate-300 hover:border-mauve hover:text-white',
@@ -127,6 +128,8 @@ export function DateCalendarPicker({ availableDates, selectedDay, onSelectDay }:
             );
           })}
         </div>
+
+        {rightSlot}
       </div>
 
       <AnimatePresence initial={false}>

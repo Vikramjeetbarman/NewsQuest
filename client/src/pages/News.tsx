@@ -72,7 +72,7 @@ function BriefSection({
   const [speaking, setSpeaking] = useState(false);
   const [rateIdx, setRateIdx] = useState(0);
   const [exporting, setExporting] = useState(false);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
 
   useEffect(() => {
     return () => {
@@ -239,26 +239,69 @@ function BriefSection({
   );
 }
 
-function CollapsibleInsights({
-  digest,
+function TrendingSection({
   trending,
   sectionLabels,
-  showHot,
 }: {
-  digest: Digest | null;
   trending: Trending | null;
   sectionLabels: Map<SectionKey, string>;
-  showHot: boolean;
 }) {
-  const [openPanel, setOpenPanel] = useState<'hot' | 'storylines' | 'numbers' | null>(null);
-  const hotStories = showHot ? (trending?.stories ?? []).slice(0, 6) : [];
+  const stories = (trending?.stories ?? []).slice(0, 6);
+  const topics = (trending?.topics ?? []).slice(0, 6);
+  if (!stories.length) return null;
+
+  return (
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="card p-4 sm:p-5">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <Flame className="h-5 w-5 text-orange-300" />
+        <h2 className="font-display text-lg font-bold text-white sm:text-xl">Trending</h2>
+        <span className="chip">{stories.length} stories</span>
+        {topics.length > 0 && (
+          <div className="ml-auto flex flex-wrap gap-1.5">
+            {topics.map((t) => (
+              <Link
+                key={t.term}
+                to={`/news?q=${encodeURIComponent(t.term)}`}
+                className="rounded-lg border border-mauve/35 bg-ink-900 px-2 py-0.5 font-mono text-[11px] font-semibold text-mauve transition hover:border-mauve hover:bg-mauve hover:text-peach"
+              >
+                #{t.term}
+              </Link>
+            ))}
+          </div>
+        )}
+      </div>
+      <ol className="grid gap-2 md:grid-cols-2">
+        {stories.map((s, i) => (
+          <li key={s.id}>
+            <Link
+              to={`/article/${s.id}`}
+              className="group flex items-start gap-3 rounded-xl border-2 border-transparent p-2.5 transition hover:border-mauve hover:bg-ink-900"
+            >
+              <span className="font-display text-xl font-black text-slate-600 transition group-hover:text-mauve">
+                {String(i + 1).padStart(2, '0')}
+              </span>
+              <div className="min-w-0">
+                <div className="font-semibold text-slate-100 group-hover:text-white">{s.title}</div>
+                <div className="mt-0.5 text-xs text-slate-500">
+                  {sectionLabels.get(s.section)} · {timeAgo(s.publishedAt)} · {s.questionCount} questions
+                </div>
+              </div>
+            </Link>
+          </li>
+        ))}
+      </ol>
+    </motion.div>
+  );
+}
+
+function CollapsibleDigestExtras({ digest }: { digest: Digest | null }) {
+  const [openPanel, setOpenPanel] = useState<'storylines' | 'numbers' | null>(null);
   const storylines = digest?.articleCount ? digest.storylines : [];
   const numbers = digest?.articleCount ? digest.lens.numbers : [];
 
-  if (!hotStories.length && !storylines.length && !numbers.length) return null;
+  if (!storylines.length && !numbers.length) return null;
 
-  const tabs: { id: 'hot' | 'storylines' | 'numbers'; label: string; count: number; icon: typeof Flame }[] = [];
-  if (hotStories.length) tabs.push({ id: 'hot', label: 'Hot storylines', count: hotStories.length, icon: Flame });
+  const tabs: { id: 'storylines' | 'numbers'; label: string; count: number; icon: typeof Waypoints }[] = [];
   if (storylines.length) tabs.push({ id: 'storylines', label: 'Topic-wise storylines', count: storylines.length, icon: Waypoints });
   if (numbers.length) tabs.push({ id: 'numbers', label: 'Key numbers', count: numbers.length, icon: FileBarChart });
 
@@ -292,43 +335,6 @@ function CollapsibleInsights({
       </div>
 
       <AnimatePresence initial={false}>
-        {openPanel === 'hot' && hotStories.length > 0 && (
-          <motion.div
-            key="hot"
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            className="overflow-hidden"
-          >
-            <div className="card p-5">
-              <div className="mb-3 flex items-center gap-2">
-                <Flame className="h-5 w-5 text-orange-300" />
-                <h2 className="font-display text-lg font-bold text-white">Hot storylines</h2>
-              </div>
-              <ol className="grid gap-2 md:grid-cols-2">
-                {hotStories.map((s, i) => (
-                  <li key={s.id}>
-                    <Link
-                      to={`/article/${s.id}`}
-                      className="group flex items-start gap-3 rounded-xl border-2 border-transparent p-2.5 transition hover:border-mauve hover:bg-ink-900"
-                    >
-                      <span className="font-display text-xl font-black text-slate-600 transition group-hover:text-mauve">
-                        {String(i + 1).padStart(2, '0')}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="font-semibold text-slate-100 group-hover:text-white">{s.title}</div>
-                        <div className="mt-0.5 text-xs text-slate-500">
-                          {sectionLabels.get(s.section)} · {timeAgo(s.publishedAt)} · {s.questionCount} questions
-                        </div>
-                      </div>
-                    </Link>
-                  </li>
-                ))}
-              </ol>
-            </div>
-          </motion.div>
-        )}
-
         {openPanel === 'storylines' && storylines.length > 0 && (
           <motion.div
             key="storylines"
@@ -549,8 +555,8 @@ export function NewsPage() {
   };
 
   return (
-    <div className="space-y-8">
-      <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+    <div className="space-y-4 sm:space-y-5">
+      <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div className="flex items-center gap-4">
           <AnimatePresence mode="wait">
             <motion.div
@@ -624,11 +630,12 @@ export function NewsPage() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <LanguageSwitch variant="pill" />
-      </div>
-
-      <DateCalendarPicker availableDates={availableDates} selectedDay={selectedDay} onSelectDay={selectDay} />
+      <DateCalendarPicker
+        availableDates={availableDates}
+        selectedDay={selectedDay}
+        onSelectDay={selectDay}
+        rightSlot={<LanguageSwitch variant="pill" />}
+      />
 
       {error && <div className="card !bg-danger p-4 text-sm font-semibold text-black">{error}</div>}
 
@@ -650,17 +657,16 @@ export function NewsPage() {
             />
           ) : null
         ) : (
-          <Skeleton className="h-14 w-full" />
+          <Skeleton className="h-32 w-full" />
         )
       )}
 
-      {!q && items && items.length > 0 && (trending || digest) && (
-        <CollapsibleInsights
-          digest={digest}
-          trending={trending}
-          sectionLabels={sectionLabels}
-          showHot={!selectedDay}
-        />
+      {!q && !selectedDay && trending && trending.stories.length > 0 && (
+        <TrendingSection trending={trending} sectionLabels={sectionLabels} />
+      )}
+
+      {!q && items && items.length > 0 && digest && (
+        <CollapsibleDigestExtras digest={digest} />
       )}
 
       <section>
