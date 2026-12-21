@@ -2,7 +2,6 @@ import { AnimatePresence, motion, useReducedMotion, type PanInfo } from 'framer-
 import { ArrowRight, BrainCircuit, ChevronLeft, ChevronRight, Hand } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useLive } from '../contexts/LiveContext';
 import { cx, timeAgo } from '../lib/format';
 import { SECTION_STYLE } from '../lib/sections';
 import type { ArticleCard } from '../lib/types';
@@ -16,7 +15,6 @@ const ROTATE_MS = 9000;
 const TICK_MS = 250;
 
 export function FrontPage({ stories }: { stories: ArticleCard[] | null }) {
-  const { status } = useLive();
   const { start, starting } = useStartQuiz();
   const reduced = useReducedMotion();
   const [idx, setIdx] = useState(0);
@@ -86,7 +84,6 @@ export function FrontPage({ stories }: { stories: ArticleCard[] | null }) {
       reduced ? { opacity: 0 } : { x: d > 0 ? -240 : 240, opacity: 0, rotate: d > 0 ? -6 : 6, scale: 0.94 },
   };
 
-  const date = new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
   const style = lead ? SECTION_STYLE[lead.section] : null;
 
   return (
@@ -120,21 +117,8 @@ export function FrontPage({ stories }: { stories: ArticleCard[] | null }) {
 
         {!lead ? (
           <article aria-label="Latest editions" className="relative border-2 border-mauve bg-sage p-4 shadow-hard-lg sm:p-5">
-            <div className="dateline flex justify-between gap-2 whitespace-nowrap border-b border-mauve pb-1 !text-[11px] !tracking-wider">
-              <span>Latest editions</span>
-              <span className="hidden sm:inline">{date}</span>
-              <span>
-                <span className="hidden sm:inline">{status?.mode === 'live' ? 'Live wires' : 'Ready'} · </span>
-                {status?.intervalMinutes ?? 15} min
-              </span>
-            </div>
-            <div className="py-1.5 text-center">
-              <span className="nameplate text-[length:clamp(1.5rem,8vw,2.6rem)] sm:text-5xl">The NewsQuest</span>
-            </div>
-            <div className="border-t-[3px] border-mauve" />
-            <div className="mt-[2px] border-t border-mauve" />
             {stories === null ? (
-              <div className="mt-4 space-y-3" aria-hidden>
+              <div className="space-y-3" aria-hidden>
                 <div className="skeleton h-4 w-28" />
                 <div className="skeleton h-7 w-full" />
                 <div className="skeleton h-40 w-full" />
@@ -178,23 +162,7 @@ export function FrontPage({ stories }: { stories: ArticleCard[] | null }) {
                   n > 1 && 'cursor-grab touch-pan-y active:cursor-grabbing',
                 )}
               >
-                <div className="dateline flex justify-between gap-2 whitespace-nowrap border-b border-mauve pb-1 !text-[11px] !tracking-wider">
-                  <span>Latest editions</span>
-                  <span className="hidden sm:inline">{date}</span>
-                  <span>
-                    <span className="hidden sm:inline">{status?.mode === 'live' ? 'Live wires' : 'Ready'} · </span>
-                    {status?.intervalMinutes ?? 15} min
-                  </span>
-                </div>
-
-                <div className="py-1.5 text-center">
-                  <span className="nameplate text-[length:clamp(1.5rem,8vw,2.6rem)] sm:text-5xl">The NewsQuest</span>
-                </div>
-
-                <div className="border-t-[3px] border-mauve" />
-                <div className="mt-[2px] border-t border-mauve" />
-
-                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5 border-b border-mauve/25 pb-2">
                   <SectionBadge section={lead.section} />
                   <SourceBadge source={lead.source} />
                   <span className="dateline ml-auto !text-[11px]">{timeAgo(lead.publishedAt)}</span>
