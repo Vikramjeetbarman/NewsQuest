@@ -769,7 +769,7 @@ export async function getNews(o: { section?: SectionKey; source?: SourceKey; q?:
     if (needle && !a.title.toLowerCase().includes(needle) && !a.description.toLowerCase().includes(needle)) return false;
     return true;
   });
-  const limit = o.limit ?? 24;
+  const limit = o.limit ?? Math.max(filtered.length, 1);
   const offset = o.offset ?? 0;
   return {
     items: filtered.slice(offset, offset + limit).map((a) => toCard(a, counts)),

@@ -13,7 +13,7 @@ export function HomePage() {
   useEffect(() => {
     const ac = new AbortController();
     api
-      .news({ limit: 24 }, { signal: ac.signal })
+      .news({}, { signal: ac.signal })
       .then((r) => setLatest(r.items))
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === 'AbortError') return;

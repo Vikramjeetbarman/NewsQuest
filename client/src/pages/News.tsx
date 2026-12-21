@@ -484,7 +484,7 @@ export function NewsPage() {
         }
 
         const [newsRes, digestRes] = await Promise.all([
-          api.news({ section: section ?? undefined, q: q || undefined, day: selectedDay ?? undefined, limit: 24 }, { signal: ac.signal }),
+          api.news({ section: section ?? undefined, q: q || undefined, day: selectedDay ?? undefined }, { signal: ac.signal }),
           !q ? api.digest(section ?? 'all', { signal: ac.signal }, selectedDay ?? undefined) : Promise.resolve(null),
         ]);
         if (cancelled || ac.signal.aborted) return;
@@ -516,7 +516,7 @@ export function NewsPage() {
         section: section ?? undefined,
         q: q || undefined,
         day: selectedDay ?? undefined,
-        limit: 24,
+        limit: 500,
         offset: items.length,
       });
       const existingIds = new Set(items.map((i) => i.id));
